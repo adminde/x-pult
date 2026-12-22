@@ -31,6 +31,8 @@ class CatalogTest extends TestCase {
 	private array $saved;
 	/** @var list<int> */
 	private array $folders;
+	/** @var array<string, mixed> The settings dev/seed.py gives the folder Sections. */
+	private array $savedWorkspace;
 	private int $percussionId;
 	private int $conductorId;
 
@@ -49,6 +51,7 @@ class CatalogTest extends TestCase {
 		$this->conductorId = $admin->get('Sections/Conductor')->getId();
 		// The folder Sections stands in for a current folder that holds two sections.
 		$this->sectionsId = $admin->get('Sections')->getId();
+		$this->savedWorkspace = $this->workspaces->get($this->sectionsId);
 		$this->settings->saveInstance(['members'], [], [], [], $this->saved[4]);
 		$this->settings->saveCurrentFolders([$this->sectionsId]);
 		$section = fn (int $fileId, string $name) => ['fileId' => $fileId, 'name' => $name, 'parts' => [], 'files' => [], 'groups' => [], 'flat' => true];
@@ -59,7 +62,7 @@ class CatalogTest extends TestCase {
 	}
 
 	protected function tearDown(): void {
-		$this->workspaces->delete($this->sectionsId);
+		$this->workspaces->save($this->sectionsId, $this->savedWorkspace);
 		$this->settings->saveInstance(...$this->saved);
 		$this->settings->saveCurrentFolders($this->folders);
 		parent::tearDown();
