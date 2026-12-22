@@ -10,7 +10,7 @@ declare(strict_types=1);
 namespace OCA\XPult\Tests\Unit\Service;
 
 use OCA\XPult\Service\Catalog;
-use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\Workspaces;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -21,7 +21,7 @@ class CatalogTest extends TestCase {
 	private const USER_ROOT = '/member1/files';
 
 	private IRootFolder&MockObject $rootFolder;
-	private Settings&MockObject $settings;
+	private Workspaces&MockObject $workspaces;
 	private Folder&MockObject $userFolder;
 	/** @var array<int, Folder> */
 	private array $nodesById = [];
@@ -30,7 +30,7 @@ class CatalogTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->rootFolder = $this->createMock(IRootFolder::class);
-		$this->settings = $this->createMock(Settings::class);
+		$this->workspaces = $this->createMock(Workspaces::class);
 		// Nextcloud 36 declares getUserFolder() to return IUserFolder, which 35 does not have.
 		$this->userFolder = $this->createMock(interface_exists('OCP\\Files\\IUserFolder') ? 'OCP\\Files\\IUserFolder' : Folder::class);
 		$this->rootFolder->method('getUserFolder')->with('member1')->willReturn($this->userFolder);
@@ -70,7 +70,7 @@ class CatalogTest extends TestCase {
 	}
 
 	private function catalog(): Catalog {
-		return new Catalog($this->rootFolder, $this->settings);
+		return new Catalog($this->rootFolder, $this->workspaces);
 	}
 
 	/**
@@ -81,14 +81,14 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testPiecesAreSortedCaseInsensitively(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
 		$this->section(1, 'Trumpet 1', ['polka - Trumpet 1.pdf', 'March - Trumpet 1.pdf', 'Ännchen - Trumpet 1.pdf', 'zwiefacher.pdf']);
 
 		$this->assertSame(['Ännchen', 'March', 'polka', 'zwiefacher'], $this->pieceNames(1));
 	}
 
 	public function testFilesSortPdfAudioVideoMidiThenLabel(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
 		$this->section(1, 'Trumpet 1', [
 			'March - Trumpet 1.mid', 'March - Toms.mp4', 'March - Trumpet 1.mp3', 'March - Full band.mp3',
 			'March - Trumpet 1.pdf', 'March - Score.pdf',
@@ -104,7 +104,7 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testFilesInSubfoldersBelongToTheirPiece(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
 		$this->section(1, 'Trumpet 1', ['Sheets' => ['March - Trumpet 1.pdf'], 'Audio' => ['March - Full band.mp3']]);
 
 		$pieces = $this->catalog()->pieces('member1', 1);
@@ -114,7 +114,7 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testFileInFolderNamedAfterKnownPieceBelongsToIt(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Percussion']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Percussion']]);
 		$this->section(1, 'Percussion', ['Sheets' => ['March - Toms.pdf'], 'Video' => ['march' => ['Toms.mp4']]]);
 
 		$pieces = $this->catalog()->pieces('member1', 1);
@@ -125,14 +125,14 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testHiddenAndOtherFilesAreLeftOut(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
 		$this->section(1, 'Trumpet 1', ['notes.txt', '.hidden.pdf', '.trash' => ['Polka.pdf'], 'March.pdf']);
 
 		$this->assertSame(['March'], $this->pieceNames(1));
 	}
 
 	public function testSectionNotInSettingsIsNull(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Trumpet 1']]);
 		$this->section(1, 'Trumpet 1', ['March.pdf']);
 		$this->section(2, 'Private', ['Secret.pdf']);
 
@@ -140,7 +140,7 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testDeletedSectionFolderIsLeftOut(): void {
-		$this->settings->method('sections')->willReturn([
+		$this->workspaces->method('sections')->willReturn([
 			['fileId' => 1, 'name' => 'Trumpet 1'],
 			['fileId' => 2, 'name' => 'Gone'],
 		]);
@@ -151,7 +151,7 @@ class CatalogTest extends TestCase {
 	}
 
 	public function testPathIsTheUsersOwnPath(): void {
-		$this->settings->method('sections')->willReturn([['fileId' => 1, 'name' => 'Percussion']]);
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Percussion']]);
 		$this->section(1, 'Percussion', ['Sheets' => ['March - Toms.pdf']], self::USER_ROOT . '/My drums');
 
 		$file = $this->catalog()->pieces('member1', 1)[0]['files'][0];

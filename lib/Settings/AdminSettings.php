@@ -33,20 +33,21 @@ class AdminSettings implements ISettings {
 	}
 
 	public function getForm(): TemplateResponse {
-		$readGroups = $this->settings->readGroups();
-		$readUsers = $this->settings->readUsers();
 		$this->initialState->provideInitialState('settings', [
-			'readGroups' => $readGroups,
-			'readUsers' => $readUsers,
-			'sections' => $this->settings->sections(),
+			'readGroups' => $this->settings->readGroups(),
+			'readUsers' => $this->settings->readUsers(),
+			'manageGroups' => $this->settings->manageGroups(),
+			'manageUsers' => $this->settings->manageUsers(),
+			'sound' => $this->settings->sound(),
+			'legacySections' => count($this->settings->legacySections()),
 		]);
 		// The settings hold ids only; the form shows the names people know.
 		$groups = [];
-		foreach ($readGroups as $gid) {
+		foreach ([...$this->settings->readGroups(), ...$this->settings->manageGroups()] as $gid) {
 			$groups[$gid] = $this->groupManager->get($gid)?->getDisplayName() ?? $gid;
 		}
 		$users = [];
-		foreach ($readUsers as $uid) {
+		foreach ([...$this->settings->readUsers(), ...$this->settings->manageUsers()] as $uid) {
 			$users[$uid] = $this->userManager->getDisplayName($uid) ?? $uid;
 		}
 		$this->initialState->provideInitialState('labels', ['groups' => (object)$groups, 'users' => (object)$users]);

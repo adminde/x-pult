@@ -10,15 +10,35 @@
 				<NcAppNavigationItem v-for="section in sections"
 					:key="section.id"
 					:name="section.name"
-					:active="section.id === sectionId"
+					:active="manageId === null && section.id === sectionId"
 					:href="`#/${section.id}`"
 					@click.prevent="openSection(section.id)" />
+				<template v-if="manager">
+					<NcAppNavigationCaption :name="t('pult', 'Management')" />
+					<NcAppNavigationItem v-for="workspace in workspaces"
+						:key="`manage-${workspace.fileId}`"
+						:name="workspace.name"
+						:title="workspace.path"
+						:active="workspace.fileId === manageId"
+						:href="`#/manage/${workspace.fileId}`" />
+					<NcAppNavigationItem :name="t('pult', 'Add current folder')" @click.prevent="addCurrentFolder">
+						<template #icon>
+							<Plus :size="20" />
+						</template>
+					</NcAppNavigationItem>
+				</template>
 			</template>
 		</NcAppNavigation>
 
 		<NcAppContent>
 			<div class="pult-page">
-				<NcLoadingIcon v-if="loading" :size="44" />
+				<ManageView v-if="currentWorkspace"
+					:key="`manage-${currentWorkspace.fileId}`"
+					:workspace="currentWorkspace"
+					@saved="reloadSections"
+					@ended="onEnded" />
+
+				<NcLoadingIcon v-else-if="loading" :size="44" />
 
 				<NcEmptyContent v-else-if="sections.length === 0"
 					:name="t('pult', 'No sections')"
@@ -58,6 +78,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { showError } from '@nextcloud/dialogs'
+import { loadState } from '@nextcloud/initial-state'
 import { t } from '@nextcloud/l10n'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
@@ -67,10 +88,13 @@ import NcContent from '@nextcloud/vue/components/NcContent'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import FileMusicOutline from 'vue-material-design-icons/FileMusicOutline.vue'
+import Plus from 'vue-material-design-icons/Plus.vue'
 import PageHeader from './components/PageHeader.vue'
 import PdfThumbnail from './components/PdfThumbnail.vue'
 import PieceView from './components/PieceView.vue'
-import { fetchPieces, fetchSections } from './api.js'
+import ManageView from './manage/ManageView.vue'
+import { pickFolder } from './settings/pickFolder.js'
+import { addWorkspace, fetchPieces, fetchSections, fetchWorkspaces } from './api.js'
 import { davUrl } from './files.js'
 
 // The last section a member opened is preselected the next time, so a trumpet player
@@ -82,17 +106,25 @@ const sectionId = ref(null)
 const pieces = ref([])
 const pieceName = ref(null)
 const loading = ref(true)
+const manager = loadState('pult', 'manager', false)
+const workspaces = ref([])
+const manageId = ref(null)
 
 const currentSection = computed(() => sections.value.find((section) => section.id === sectionId.value))
 const currentPiece = computed(() => pieces.value.find((piece) => piece.name === pieceName.value))
+const currentWorkspace = computed(() => workspaces.value.find((workspace) => workspace.fileId === manageId.value))
 
 /**
- * The location hash is "#/<section id>" or "#/<section id>/<piece>", so the back button
- * and bookmarks work without a router.
+ * The location hash is "#/<section id>", "#/<section id>/<piece>" or, for managers,
+ * "#/manage/<current folder id>", so the back button and bookmarks work without a router.
  */
 function parseHash() {
 	const [, section, piece] = window.location.hash.split('/')
+	if (section === 'manage') {
+		return { manage: Number.parseInt(piece ?? '', 10), section: Number.NaN, piece: null }
+	}
 	return {
+		manage: null,
 		section: Number.parseInt(section ?? '', 10),
 		piece: piece === undefined ? null : decodeURIComponent(piece),
 	}
@@ -119,6 +151,7 @@ async function loadPieces(id) {
 }
 
 async function openSection(id) {
+	manageId.value = null
 	if (window.location.hash !== `#/${id}`) {
 		window.location.hash = `#/${id}`
 	}
@@ -131,8 +164,26 @@ async function openSection(id) {
 	await loadPieces(id)
 }
 
+// A bookmark of a folder that is no longer current, or not the user's to manage, leads to
+// the first section instead of an empty page.
+function leaveUnknownWorkspace() {
+	manageId.value = null
+	window.history.replaceState(null, '', sections.value[0] ? `#/${sections.value[0].id}` : '#/')
+}
+
 async function onHashChange() {
-	const { section, piece } = parseHash()
+	const { manage, section, piece } = parseHash()
+	if (manage !== null) {
+		manageId.value = manage
+		if (!currentWorkspace.value) {
+			leaveUnknownWorkspace()
+			if (sections.value[0]) {
+				await openSection(sections.value[0].id)
+			}
+		}
+		return
+	}
+	manageId.value = null
 	if (!sections.value.some((s) => s.id === section)) {
 		return
 	}
@@ -144,11 +195,49 @@ async function onHashChange() {
 	pieceName.value = piece
 }
 
-onMounted(async () => {
+async function addCurrentFolder() {
+	const folder = await pickFolder(t('pult', 'Add current folder'), (name) => t('pult', 'Add {name}', { name }))
+	if (folder === null) {
+		return
+	}
+	try {
+		workspaces.value = await addWorkspace(folder.fileId)
+		window.location.hash = `#/manage/${folder.fileId}`
+	} catch (error) {
+		showError(error.response?.data?.message ?? t('pult', 'The folder could not be added'))
+	}
+}
+
+// What a manager changes in a current folder changes the sections in the navigation too.
+async function reloadSections() {
 	try {
 		sections.value = await fetchSections()
+	} catch {
+		showError(t('pult', 'The sections could not be loaded'))
+	}
+}
+
+async function onEnded(remaining) {
+	workspaces.value = remaining
+	manageId.value = null
+	await reloadSections()
+	window.location.hash = sections.value[0] ? `#/${sections.value[0].id}` : ''
+}
+
+onMounted(async () => {
+	window.addEventListener('hashchange', onHashChange)
+	try {
+		[sections.value, workspaces.value] = await Promise.all([fetchSections(), manager ? fetchWorkspaces() : []])
 	} catch (error) {
 		showError(t('pult', 'The sections could not be loaded'))
+	}
+	if (parseHash().manage !== null) {
+		manageId.value = parseHash().manage
+		if (currentWorkspace.value) {
+			loading.value = false
+			return
+		}
+		leaveUnknownWorkspace()
 	}
 	const visible = (id) => sections.value.some((section) => section.id === id)
 	const fromHash = parseHash().section
@@ -166,7 +255,6 @@ onMounted(async () => {
 		pieceName.value = parseHash().piece
 	}
 	await loadPieces(first)
-	window.addEventListener('hashchange', onHashChange)
 })
 
 onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))

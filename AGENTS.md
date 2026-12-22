@@ -90,15 +90,19 @@ X-Pult is a Nextcloud PHP app with a Vue frontend
 ([ADR 0004](docs/adr/0004-php-app-for-the-pages-exapp-for-the-work.md)). It reads files through
 Nextcloud's file API as the logged-in user, so a member sees exactly the section folders that
 are shared with them, under whatever name they gave the share. It needs no database table:
-the settings live in the app config.
+the settings live in the app config, logo and cover in the app data. Admins set who reads,
+who manages and the sound; managers add current folders from their own files and set up
+each of them in Pult ([ADR 0006](docs/adr/0006-settings-in-two-levels-kept-in-nextcloud.md)).
+There is no `x-satz.conf`: `XSatzSettings` hands X-Satz the settings in the shape of its
+`settings_from_dict`.
 
 ```
 appinfo/info.xml     # manifest: id pult, namespace XPult, Nextcloud versions
 lib/AppInfo/         # bootstrap, the navigation entry for readers only
-lib/Controller/      # page, JSON API for the page, admin settings
-lib/Service/         # piece names, settings, access, catalog of sections and pieces
+lib/Controller/      # page, JSON API for the page, admin settings, current folders
+lib/Service/         # piece names, settings and their checks, access, catalog, hand-over
 lib/Settings/        # admin section "X-Pult"
-src/                 # Vue frontend, built with Vite into js/
+src/                 # Vue frontend, built with Vite into js/; manage/ and settings/ forms
 templates/           # server-rendered page frames
 l10n/                # German translation
 tests/unit/          # PHPUnit with mocks, runs anywhere
@@ -110,9 +114,12 @@ dev/                 # local Nextcloud with invented seed data
 A later step adds a container (Nextcloud ExApp) under `backend/` that runs X-Satz and
 MuseScore to build, distribute and archive pieces. The member page never depends on it.
 
-## Current phase: step 1 – the member page
+## Current phase: step 2 – the settings
 
-Goal: a member opens "Pult", picks a section in the sidebar, sees its pieces as a flat list
-and opens one piece on one page with its PDFs and its recordings. Nextcloud admins choose the
-section folders and the readers in the admin settings. Without readers configured, only
-Nextcloud admins can read.
+Step 1, the member page, is done: a member opens "Pult", picks a section in the sidebar, sees
+its pieces as a flat list and opens one piece on one page with its PDFs and its recordings.
+
+Goal of step 2: everything X-Satz needs is set in Nextcloud. Admins choose readers, managers
+and the sound; managers add their current folders and set up their sections, groups, names,
+design and tags in Pult. Without readers configured, only Nextcloud admins and managers can
+read. The next step builds the container that runs X-Satz with these settings.

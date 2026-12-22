@@ -19,6 +19,7 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\TemplateResponse;
+use OCP\AppFramework\Services\IInitialState;
 use OCP\IRequest;
 use OCP\IUserSession;
 
@@ -27,6 +28,7 @@ class PageController extends Controller {
 		IRequest $request,
 		private IUserSession $userSession,
 		private Access $access,
+		private IInitialState $initialState,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -44,6 +46,8 @@ class PageController extends Controller {
 			$response->setStatus(Http::STATUS_FORBIDDEN);
 			return $response;
 		}
+		// Managers get the management entries of the navigation; the routes check again.
+		$this->initialState->provideInitialState('manager', $this->access->isManager($this->userSession->getUser()));
 		$response = new TemplateResponse(Application::APP_ID, 'index');
 		// pdf.js parses and draws the PDF in a web worker loaded from the app's dist/ folder.
 		// Nextcloud's default policy allows workers only when another app adds them, and

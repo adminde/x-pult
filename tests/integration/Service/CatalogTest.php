@@ -11,6 +11,8 @@ namespace OCA\XPult\Tests\Integration\Service;
 
 use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\Workspaces;
+use OCA\XPult\Service\WorkspaceValidator;
 use OCP\Files\IRootFolder;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
@@ -21,10 +23,16 @@ use PHPUnit\Framework\TestCase;
  */
 class CatalogTest extends TestCase {
 	private Settings $settings;
+	private Workspaces $workspaces;
+	private int $sectionsId;
 	private Catalog $catalog;
 	private IRootFolder $rootFolder;
-	/** @var array{list<string>, list<string>, list<array{fileId: int, name: string}>} */
+	/** @var array{list<string>, list<string>, list<string>, list<string>, array<string, mixed>} */
 	private array $saved;
+	/** @var list<int> */
+	private array $folders;
+	/** @var array<string, mixed> The settings dev/seed.py gives the folder Sections. */
+	private array $savedWorkspace;
 	private int $percussionId;
 	private int $conductorId;
 
@@ -33,19 +41,30 @@ class CatalogTest extends TestCase {
 		$this->settings = Server::get(Settings::class);
 		$this->catalog = Server::get(Catalog::class);
 		$this->rootFolder = Server::get(IRootFolder::class);
-		$this->saved = [$this->settings->readGroups(), $this->settings->readUsers(), $this->settings->sections()];
+		$this->workspaces = Server::get(Workspaces::class);
+		$this->saved = [$this->settings->readGroups(), $this->settings->readUsers(), $this->settings->manageGroups(),
+			$this->settings->manageUsers(), $this->settings->sound()];
+		$this->folders = $this->settings->currentFolders();
 
 		$admin = $this->rootFolder->getUserFolder('admin');
 		$this->percussionId = $admin->get('Sections/Percussion')->getId();
 		$this->conductorId = $admin->get('Sections/Conductor')->getId();
-		$this->settings->save(['members'], [], [
-			['fileId' => $this->percussionId, 'name' => 'Percussion'],
-			['fileId' => $this->conductorId, 'name' => 'Conductor'],
-		]);
+		// The folder Sections stands in for a current folder that holds two sections.
+		$this->sectionsId = $admin->get('Sections')->getId();
+		$this->savedWorkspace = $this->workspaces->get($this->sectionsId);
+		$this->settings->saveInstance(['members'], [], [], [], $this->saved[4]);
+		$this->settings->saveCurrentFolders([$this->sectionsId]);
+		$section = fn (int $fileId, string $name) => ['fileId' => $fileId, 'name' => $name, 'parts' => [], 'files' => [], 'groups' => [], 'flat' => true];
+		$this->workspaces->save($this->sectionsId, ['sections' => [
+			$section($this->percussionId, 'Percussion'),
+			$section($this->conductorId, 'Conductor'),
+		]] + WorkspaceValidator::defaults());
 	}
 
 	protected function tearDown(): void {
-		$this->settings->save(...$this->saved);
+		$this->workspaces->save($this->sectionsId, $this->savedWorkspace);
+		$this->settings->saveInstance(...$this->saved);
+		$this->settings->saveCurrentFolders($this->folders);
 		parent::tearDown();
 	}
 
@@ -72,5 +91,17 @@ class CatalogTest extends TestCase {
 		} finally {
 			$admin->get('Sections/Conductor renamed')->move($admin->getPath() . '/Sections/Conductor');
 		}
+	}
+
+	public function testPartsBelowTheCurrentFolder(): void {
+		$trumpetId = $this->rootFolder->getUserFolder('admin')->get('Sections/Trumpet 1')->getId();
+
+		$this->assertSame(['Full band', 'Trumpet 1'], $this->catalog->partsBelow('admin', $trumpetId));
+	}
+
+	public function testSubfoldersAndFolderAsTheUserSeesIt(): void {
+		$this->assertSame(['Audio', 'Sheets', 'Video'], $this->catalog->subfolders('member2', $this->percussionId));
+		$this->assertSame(['name' => 'My drums', 'path' => '/My drums'], $this->catalog->folderOf('member2', $this->percussionId));
+		$this->assertNull($this->catalog->folderOf('member1', $this->percussionId));
 	}
 }

@@ -12,6 +12,7 @@ namespace OCA\XPult\Tests\Unit\Controller;
 use OCA\XPult\Controller\PageController;
 use OCA\XPult\Service\Access;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Services\IInitialState;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
@@ -27,7 +28,7 @@ class PageControllerTest extends TestCase {
 		$session = $this->createMock(IUserSession::class);
 		$session->method('getUser')->willReturn($this->createMock(IUser::class));
 		$this->access = $this->createMock(Access::class);
-		$this->controller = new PageController($this->createMock(IRequest::class), $session, $this->access);
+		$this->controller = new PageController($this->createMock(IRequest::class), $session, $this->access, $this->createMock(IInitialState::class));
 	}
 
 	public function testReaderGetsThePage(): void {

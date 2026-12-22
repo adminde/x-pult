@@ -22,7 +22,7 @@ from pathlib import Path
 DEV = Path(__file__).resolve().parent
 BASE_URL = "http://localhost:8080"
 
-USERS = ["member1", "member2", "member3", "conductor"]
+USERS = ["member1", "member2", "member3", "conductor", "manager"]
 GROUPS = {
     "members": ["member1", "member2", "conductor"],
     "trumpet-1": ["member1", "member3"],
@@ -69,8 +69,13 @@ SECTIONS = {
     # A section without pieces, which only the admin sees.
     "Flutes": (None, {"Sheets": [], "Audio": [], "Video": []}),
 }
-# The app settings the browser tests expect: members read, every section above is one.
+# The app settings the browser tests expect: members read, the manager manages, and the
+# folder Sections is the one current folder with every section above.
 READ_GROUPS = ["members"]
+MANAGE_USERS = ["manager"]
+# The manager can write to the whole folder Sections, as to a team folder, and has a folder
+# of their own that the browser tests make a current folder and end again.
+MANAGER_FOLDER = "Rehearsals"
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
 # PDFs that are a scanned image instead of text, like sheets a band scans from paper.
@@ -164,12 +169,14 @@ class Client:
             sys.exit(f"MOVE {source} failed with {status}: {body[:200]!r}")
         return True
 
-    def share_with_group(self, path: str, group: str) -> bool:
+    def share(self, path: str, share_type: int, share_with: str, permissions: int) -> bool:
         query = urllib.parse.urlencode({"path": path, "format": "json"})
         status, body = self.request("GET", f"/ocs/v2.php/apps/files_sharing/api/v1/shares?{query}")
-        if status == 200 and any(s["share_with"] == group for s in json.loads(body)["ocs"]["data"]):
+        if status == 200 and any(s["share_with"] == share_with for s in json.loads(body)["ocs"]["data"]):
             return False
-        data = urllib.parse.urlencode({"path": path, "shareType": 1, "shareWith": group, "permissions": 1}).encode()
+        data = urllib.parse.urlencode(
+            {"path": path, "shareType": share_type, "shareWith": share_with, "permissions": permissions}
+        ).encode()
         status, body = self.request(
             "POST",
             "/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json",
@@ -177,11 +184,16 @@ class Client:
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         if status != 200:
-            sys.exit(f"sharing {path} with {group} failed with {status}: {body[:300]!r}")
+            sys.exit(f"sharing {path} with {share_with} failed with {status}: {body[:300]!r}")
         return True
 
 
-def set_app_config(key: str, value: list) -> bool:
+SHARE_USER = 0
+SHARE_GROUP = 1
+ALL_PERMISSIONS = 31
+
+
+def set_app_config(key: str, value: list | dict) -> bool:
     current = occ("config:app:get", "pult", key, "--output=json", check=False)
     if current.returncode == 0:
         stored = json.loads(current.stdout or "null")
@@ -314,15 +326,54 @@ def main() -> int:
                 added = admin.copy(SAMPLE_VIDEO, path) if data is None else admin.upload(path, data)
                 if added:
                     changes.append(path)
-        if group and admin.share_with_group(f"/{root}", group):
+        # Read only, as members get their section folders.
+        if group and admin.share(f"/{root}", SHARE_GROUP, group, 1):
             changes.append(f"share {root} with {group}")
 
     for user, (source, target) in RENAMED_SHARES.items():
         if Client(user, env["MEMBER_PASSWORD"]).move(source, target):
             changes.append(f"{user} renamed {source} to {target}")
 
-    sections = [{"fileId": admin.file_id(f"Sections/{name}"), "name": name} for name in SECTIONS]
-    if set_app_config("read_groups", READ_GROUPS) | set_app_config("read_users", []) | set_app_config("sections", sections):
+    if admin.share("/Sections", SHARE_USER, "manager", ALL_PERMISSIONS):
+        changes.append("share Sections with manager")
+    if Client("manager", env["MEMBER_PASSWORD"]).mkdir(MANAGER_FOLDER):
+        changes.append(f"manager's {MANAGER_FOLDER}")
+
+    current = admin.file_id("Sections")
+    # In the shape the app saves, so that a test that restores the settings leaves nothing
+    # for the next run of the seed to do.
+    workspace = {
+        "archiveFolder": None,
+        "sections": [
+            {
+                "fileId": admin.file_id(f"Sections/{name}"),
+                "name": name,
+                "parts": [],
+                "files": [],
+                "groups": [],
+                "flat": True,
+            }
+            for name in SECTIONS
+        ],
+        "groups": [],
+        "missing": [],
+        "names": {"pdfPath": "", "audioPath": "", "videoPath": "", "scoreName": "", "bandName": ""},
+        "output": {"mscz": False, "midi": False},
+        "theme": {"color": ""},
+        "tags": {"album": "", "artist": "", "albumArtist": "", "genre": ""},
+    }
+    settings = [
+        set_app_config("read_groups", READ_GROUPS),
+        set_app_config("read_users", []),
+        set_app_config("manage_groups", []),
+        set_app_config("manage_users", MANAGE_USERS),
+        set_app_config("current_folders", [current]),
+        set_app_config(f"workspace_{current}", workspace),
+    ]
+    # The list of sections of the first version, which the current folder replaces.
+    if occ("config:app:delete", "pult", "sections", "--error-if-not-exists", check=False).returncode == 0:
+        settings.append(True)
+    if any(settings):
         changes.append("app settings")
 
     print("\n".join(f"added {change}" for change in changes) if changes else "nothing to do")

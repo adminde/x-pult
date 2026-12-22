@@ -1,0 +1,133 @@
+/**
+ * SPDX-FileCopyrightText: 2026 X-Pult contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+import { expect, type Page, test } from '@playwright/test'
+import { api, asUser, login } from './helpers'
+
+// The tests change the settings of the current folder Sections; the hooks put back what was
+// there, also when a test fails.
+test.describe.configure({ mode: 'serial' })
+
+let sectionsId: number
+let saved: unknown
+
+test.beforeAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'manager', async (page) => {
+		const { data } = await api(page, 'GET', '/apps/pult/api/workspaces')
+		sectionsId = data.workspaces.find((workspace: { name: string }) => workspace.name === 'Sections').fileId
+		saved = (await api(page, 'GET', `/apps/pult/api/workspaces/${sectionsId}`)).data.document
+	})
+})
+
+test.afterAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'manager', async (page) => {
+		expect((await api(page, 'PUT', `/apps/pult/api/workspaces/${sectionsId}`, { document: saved })).status).toBe(200)
+	})
+})
+
+async function openSections(page: Page): Promise<void> {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	await page.getByRole('link', { name: 'Sections', exact: true }).click()
+	await expect(page.getByTestId('section-1')).toBeVisible()
+}
+
+async function save(page: Page): Promise<void> {
+	await page.getByRole('button', { name: 'Save', exact: true }).click()
+}
+
+test('a member has no management', async ({ page }) => {
+	await login(page, 'member1')
+	await page.goto('apps/pult/')
+	await expect(page.getByRole('link', { name: 'Trumpet 1' })).toBeVisible()
+	await expect(page.getByText('Management')).toHaveCount(0)
+	expect((await api(page, 'GET', '/apps/pult/api/workspaces')).status).toBe(403)
+})
+
+test('the manager sees which section folders the readers can open', async ({ page }) => {
+	await openSections(page)
+	const trumpet = page.getByRole('group', { name: 'Trumpet 1' })
+	await expect(trumpet.getByTestId('readers-count')).toHaveText('1 of the readers can open this folder.')
+	await expect(trumpet).toContainText('/Sections/Trumpet 1')
+	// Nobody but the admin and the manager sees the flutes.
+	await expect(page.getByRole('group', { name: 'Flutes' }).getByTestId('no-readers')).toBeVisible()
+})
+
+test('the manager saves the settings of a current folder and finds them after a reload', async ({ page }) => {
+	await openSections(page)
+	const trumpet = page.getByTestId('section-1')
+	await trumpet.getByRole('combobox', { name: 'Parts' }).fill('Trumpet*')
+	await trumpet.getByRole('combobox', { name: 'Parts' }).press('Enter')
+	await trumpet.getByRole('checkbox', { name: 'Full score' }).check({ force: true })
+
+	await page.getByRole('button', { name: 'Add group' }).click()
+	const group = page.getByTestId('group-1')
+	await group.getByLabel('Group name').fill('Brass')
+	await group.getByRole('combobox', { name: 'Parts' }).fill('Trumpet 1')
+	// The list of options hangs at the end of the page, outside the group.
+	await page.getByRole('option').filter({ hasText: 'Trumpet 1' }).first().click()
+	await group.getByRole('combobox', { name: 'Parts' }).fill('Trombone 1')
+	await group.getByRole('combobox', { name: 'Parts' }).press('Enter')
+
+	await page.getByLabel('Score name').fill('Score')
+	await page.getByLabel('Folder for PDFs').fill('Sheets')
+	await page.getByLabel('Accent colour').fill('#0082C9')
+	await save(page)
+	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
+
+	await page.reload()
+	await expect(page.getByTestId('section-1')).toContainText('Trumpet*')
+	await expect(page.getByTestId('section-1').getByRole('checkbox', { name: 'Full score' })).toBeChecked()
+	await expect(page.getByTestId('group-1').getByLabel('Group name')).toHaveValue('Brass')
+	await expect(page.getByTestId('group-1')).toContainText('Trombone 1')
+	await expect(page.getByLabel('Score name')).toHaveValue('Score')
+	await expect(page.getByLabel('Accent colour')).toHaveValue('#0082c9')
+})
+
+test('a group named like the score is refused with a message', async ({ page }) => {
+	await openSections(page)
+	await page.getByTestId('group-1').getByLabel('Group name').fill('score')
+	await save(page)
+	await expect(page.getByText(/score.*Score name|Score name.*score/i).first()).toBeVisible()
+})
+
+test('a renamed section shows its new name in the navigation at once', async ({ page }) => {
+	await openSections(page)
+	await page.getByRole('group', { name: 'Flutes' }).getByLabel('Name').fill('Piccolos')
+	await save(page)
+	await expect(page.getByRole('link', { name: 'Piccolos' })).toBeVisible()
+})
+
+test('a bookmark of a folder that is no current folder leads to the sections', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/#/manage/999999')
+	await expect(page).toHaveURL(/#\/\d+$/)
+	await expect(page.getByTestId('section-1')).toHaveCount(0)
+})
+
+test('the settings of the instance stay the admins\' own', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	expect((await api(page, 'PUT', '/apps/pult/api/settings', { readGroups: ['members'] })).status).toBe(403)
+	expect((await api(page, 'GET', '/apps/pult/api/settings/principals?search=a')).status).toBe(403)
+})
+
+test('the manager adds a folder of their own as current folder and ends it again', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	await page.getByRole('link', { name: 'Add current folder' }).click()
+	const picker = page.getByRole('dialog', { name: 'Add current folder' })
+	await picker.getByText('Rehearsals', { exact: true }).click()
+	await picker.getByRole('button', { name: 'Add Rehearsals' }).click()
+
+	await expect(page.getByRole('link', { name: 'Rehearsals' })).toBeVisible()
+	await expect(page).toHaveURL(/#\/manage\/\d+$/)
+	await expect(page.getByText('Current folder /Rehearsals.')).toBeVisible()
+
+	page.once('dialog', (dialog) => dialog.accept())
+	await page.getByRole('button', { name: 'End as current folder' }).click()
+	await expect(page.getByRole('link', { name: 'Rehearsals' })).toHaveCount(0)
+	await expect(page.getByRole('link', { name: 'Sections', exact: true })).toBeVisible()
+})

@@ -8,7 +8,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { type Page } from '@playwright/test'
+import { type Browser, type Page, type TestInfo } from '@playwright/test'
 
 // OC is a global Nextcloud injects into every page; it has no TypeScript declaration.
 declare const OC: { generateUrl: (path: string) => string, requestToken: string }
@@ -46,4 +46,32 @@ export async function login(page: Page, user: string): Promise<void> {
 		method: 'DELETE',
 		headers: { requesttoken: OC.requestToken },
 	}))
+}
+
+/**
+ * A call of the app's JSON API from a page where the user is logged in.
+ */
+export async function api(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number, data: any }> {
+	return page.evaluate(async ([method, path, body]) => {
+		const response = await fetch(OC.generateUrl(path), {
+			method,
+			headers: { requesttoken: OC.requestToken, 'Content-Type': 'application/json' },
+			body: body === undefined ? undefined : JSON.stringify(body),
+		})
+		return { status: response.status, data: await response.json().catch(() => null) }
+	}, [method, path, body] as const)
+}
+
+/**
+ * Runs the steps as the user on a page of its own, for the hooks that save and restore the
+ * settings a test file changes, whatever its tests do.
+ */
+export async function asUser<T>(browser: Browser, testInfo: TestInfo, user: string, steps: (page: Page) => Promise<T>): Promise<T> {
+	const page = await browser.newPage({ baseURL: testInfo.project.use.baseURL })
+	try {
+		await login(page, user)
+		return await steps(page)
+	} finally {
+		await page.close()
+	}
 }
