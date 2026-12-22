@@ -158,17 +158,19 @@ def main() -> int:
     if not pult.overview(workspace)["backendRunning"]:
         print("The container does not run: python backend/dev.py build, then register.")
         return NOT_CHECKED
-    code = GREEN
+    code = RED
     try:
         run(pult, admin, workspace)
+        code = GREEN
     except Failed as error:
         print(f"Failed: {error}")
-        code = RED
-    try:
-        restore(admin)
-    except Failed as error:
-        print(f"Failed: {error}")
-        code = RED
+    finally:
+        # Also after an error the run did not expect, which then fails the stage on its own.
+        try:
+            restore(admin)
+        except Failed as error:
+            print(f"Failed: {error}")
+            code = RED
     return code
 
 
