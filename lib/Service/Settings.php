@@ -15,7 +15,8 @@ use OCP\IAppConfig;
 /**
  * The settings of the whole instance: who may read, who may manage and the sound, which only
  * Nextcloud admins enter, and the list of current folders, which the managers fill from their
- * own files. Everything else belongs to one current folder (Workspaces). Every value is band specific, so none has a default other than empty (ADR 0003).
+ * own files. Everything else belongs to one current folder (Workspaces). Every value is band
+ * specific, so none has a default other than empty (ADR 0003).
  *
  * Folders are stored by file id, not by path: a file id survives renaming and moving the
  * folder, and the same id names the folder in the file tree of every user it is shared with,
@@ -33,6 +34,8 @@ class Settings {
 	// Step 1 kept the section folders of the whole instance here. They move into the first
 	// current folder (Workspaces::sync) and are read until then, so members keep their pages.
 	private const SECTIONS = 'sections';
+	// The current folder the sections of step 1 moved into.
+	private const LEGACY_FOLDER = 'legacy_folder';
 
 	public function __construct(
 		private IAppConfig $appConfig,
@@ -118,8 +121,27 @@ class Settings {
 		return $sections;
 	}
 
-	public function clearLegacySections(): void {
-		$this->appConfig->deleteKey(Application::APP_ID, self::SECTIONS);
+	public function legacyFolder(): ?int {
+		$folder = $this->get(self::LEGACY_FOLDER)[0] ?? null;
+		return is_int($folder) ? $folder : null;
+	}
+
+	/**
+	 * Keeps the sections of step 1, or, with none left, the current folder they moved into.
+	 *
+	 * @param list<array{fileId: int, name: string}> $sections
+	 */
+	public function saveLegacySections(array $sections, ?int $folder): void {
+		if ($sections === []) {
+			$this->appConfig->deleteKey(Application::APP_ID, self::SECTIONS);
+		} else {
+			$this->appConfig->setValueArray(Application::APP_ID, self::SECTIONS, $sections);
+		}
+		if ($folder === null) {
+			$this->appConfig->deleteKey(Application::APP_ID, self::LEGACY_FOLDER);
+		} else {
+			$this->appConfig->setValueArray(Application::APP_ID, self::LEGACY_FOLDER, [$folder]);
+		}
 	}
 
 	/**

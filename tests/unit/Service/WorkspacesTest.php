@@ -88,4 +88,42 @@ class WorkspacesTest extends TestCase {
 
 		$this->assertSame(WorkspaceValidator::defaults(), $this->workspaces->get(41));
 	}
+
+	public function testEndingTheFolderOfTheLegacySectionsGivesThemBack(): void {
+		// Nobody might be able to enter them again: the admin page has no sections any more.
+		$this->stored['sections'] = [['fileId' => 12, 'name' => 'Trumpet 1']];
+		$this->settings->saveCurrentFolders([41]);
+		$this->workspaces->sync([], [41]);
+		$document = $this->workspaces->get(41);
+		$document['sections'][] = $this->section(13, 'Flutes');
+		$this->workspaces->save(41, $document);
+		$this->workspaces->sync([41], [41, 42]);
+
+		$this->workspaces->sync([41, 42], [42]);
+
+		$this->assertSame([['fileId' => 12, 'name' => 'Trumpet 1'], ['fileId' => 13, 'name' => 'Flutes']], $this->settings->legacySections());
+		$this->assertSame([], $this->workspaces->get(42)['sections']);
+	}
+
+	public function testLegacySectionsMoveOnlyIntoAnAddedFolder(): void {
+		$this->stored['sections'] = [['fileId' => 12, 'name' => 'Trumpet 1']];
+
+		$this->workspaces->sync([41, 42], [42]);
+
+		$this->assertSame([], $this->workspaces->get(42)['sections']);
+		$this->assertSame([['fileId' => 12, 'name' => 'Trumpet 1']], $this->settings->legacySections());
+	}
+
+	public function testLegacyDuplicatesMoveOnce(): void {
+		// The first version stored whatever the admin added, the same folder or name twice too.
+		$this->stored['sections'] = [
+			['fileId' => 12, 'name' => 'Trumpet 1'],
+			['fileId' => 12, 'name' => 'Trumpets'],
+			['fileId' => 13, 'name' => 'trumpet 1'],
+		];
+
+		$this->workspaces->sync([], [41]);
+
+		$this->assertSame([$this->section(12, 'Trumpet 1'), $this->section(13, 'trumpet 1 (2)')], $this->workspaces->get(41)['sections']);
+	}
 }

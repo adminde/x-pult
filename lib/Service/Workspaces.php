@@ -80,29 +80,50 @@ class Workspaces {
 
 	/**
 	 * Follows a change of the current folders: a folder that is no longer one loses its
-	 * settings, and the sections of step 1 move into the first current folder, so the members
-	 * keep seeing them and the managers of that folder can work on them.
+	 * settings, and the sections of step 1 move into the next folder that is added, so the
+	 * members keep seeing them and the managers of that folder can work on them. When the
+	 * folder that took them is ended, its sections go back to that list, because nobody might
+	 * be able to enter them again: the admin page has no sections any more, and the managers
+	 * may not see the folders.
 	 *
 	 * @param list<int> $before
 	 * @param list<int> $after
 	 */
 	public function sync(array $before, array $after): void {
+		$holder = $this->settings->legacyFolder();
 		foreach (array_diff($before, $after) as $removed) {
+			if ($removed === $holder) {
+				$this->settings->saveLegacySections(array_map(
+					fn (array $section) => ['fileId' => $section['fileId'], 'name' => $section['name']],
+					$this->get($removed)['sections'],
+				), null);
+			}
 			$this->delete($removed);
 		}
 		$legacy = $this->settings->legacySections();
-		if ($legacy === [] || $after === []) {
+		$added = array_values(array_diff($after, $before));
+		if ($legacy === [] || $added === []) {
 			return;
 		}
-		$document = $this->get($after[0]);
-		$known = array_column($document['sections'], 'fileId');
+		$document = $this->get($added[0]);
+		$folders = array_column($document['sections'], 'fileId');
+		$names = array_map('mb_strtolower', array_column($document['sections'], 'name'));
 		foreach ($legacy as $section) {
-			if (!in_array($section['fileId'], $known, true)) {
-				$document['sections'][] = ['fileId' => $section['fileId'], 'name' => $section['name'],
-					'parts' => [], 'files' => [], 'groups' => [], 'flat' => true];
+			if (in_array($section['fileId'], $folders, true)) {
+				continue;
 			}
+			// The first version took any name, the same one twice too, which the settings of a
+			// current folder refuse.
+			$name = $section['name'];
+			for ($number = 2; in_array(mb_strtolower($name), $names, true); $number++) {
+				$name = $section['name'] . ' (' . $number . ')';
+			}
+			$folders[] = $section['fileId'];
+			$names[] = mb_strtolower($name);
+			$document['sections'][] = ['fileId' => $section['fileId'], 'name' => $name,
+				'parts' => [], 'files' => [], 'groups' => [], 'flat' => true];
 		}
-		$this->save($after[0], $document);
-		$this->settings->clearLegacySections();
+		$this->save($added[0], $document);
+		$this->settings->saveLegacySections([], $added[0]);
 	}
 }

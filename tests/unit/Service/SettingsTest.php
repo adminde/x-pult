@@ -50,13 +50,18 @@ class SettingsTest extends TestCase {
 		$this->assertSame([], $this->settings->sound());
 	}
 
-	public function testLegacySectionsAreReadAndCleared(): void {
+	public function testLegacySectionsAndTheirFolder(): void {
 		// What step 1 stored: the section folders of the whole instance.
 		$this->stored['sections'] = [['fileId' => '12', 'name' => 'Trumpet 1'], ['broken' => true]];
 
 		$this->assertSame([['fileId' => 12, 'name' => 'Trumpet 1']], $this->settings->legacySections());
 
-		$this->settings->clearLegacySections();
+		$this->settings->saveLegacySections([], 41);
 		$this->assertSame([], $this->settings->legacySections());
+		$this->assertSame(41, $this->settings->legacyFolder());
+
+		$this->settings->saveLegacySections([['fileId' => 12, 'name' => 'Trumpet 1']], null);
+		$this->assertSame([['fileId' => 12, 'name' => 'Trumpet 1']], $this->settings->legacySections());
+		$this->assertNull($this->settings->legacyFolder());
 	}
 }
