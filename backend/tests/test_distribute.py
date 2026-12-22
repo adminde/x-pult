@@ -85,6 +85,17 @@ def test_a_run_stops_when_the_folders_changed_since_the_preview(tmp_path):
     assert not [call for call in nc.files.calls if call[0] in ("copy", "upload")]
 
 
+def test_a_run_stops_when_a_new_build_changed_a_file_the_preview_copies(tmp_path):
+    nc = Nextcloud(tree())
+    preview = run(nc, job("preview"), tmp_path)
+    # The copy stays "new", but its content is not the one the manager saw in the preview.
+    nc.files.tree["Current/Etude/Sheets/Etude - Trumpet 1.pdf"] = b"new build of the part"
+
+    with pytest.raises(RuntimeError, match=CHANGED):
+        run(nc, job("run", preview), tmp_path)
+    assert not [call for call in nc.files.calls if call[0] in ("copy", "upload")]
+
+
 def test_a_preview_reports_a_part_without_a_section(tmp_path):
     nc = Nextcloud({**tree(), "Current/Etude/Sheets/Etude - Tuba.pdf": b"tuba"})
 
