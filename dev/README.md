@@ -17,6 +17,12 @@ docker compose -f dev/compose.yaml exec -u www-data nextcloud php occ app:enable
 python dev/seed.py                    # users, groups, section folders, files; safe to repeat
 ```
 
+Besides Nextcloud, the compose file starts HaRP, the deploy daemon of AppAPI that runs the
+container of `backend/`, as Nextcloud All-in-One does with its HaRP community container. The
+Apache of Nextcloud passes `/exapps/` on to HaRP (`dev/apache-exapps.conf`). The seed registers
+HaRP as the default daemon `dev_harp` with `HARP_KEY` from `dev/.env` and lets it take images of
+`ghcr.io` from the local Docker, so a locally built image of the container is used as it is.
+
 The repository is mounted read-only at `custom_apps/pult`, so every change of the working
 tree is live at once. Frontend changes need `npm run build` first. Nextcloud caches the
 routes of an app, so after adding or changing a route restart the web server with

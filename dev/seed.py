@@ -22,6 +22,9 @@ from pathlib import Path
 DEV = Path(__file__).resolve().parent
 BASE_URL = "http://localhost:8080"
 
+# The deploy daemon of HaRP in dev/compose.yaml, which runs the container of backend/.
+DAEMON = "dev_harp"
+
 USERS = ["member1", "member2", "member3", "conductor", "manager"]
 GROUPS = {
     "members": ["member1", "member2", "conductor"],
@@ -204,6 +207,28 @@ def set_app_config(key: str, value: list | dict) -> bool:
     return True
 
 
+def register_daemon(env: dict[str, str]) -> bool:
+    """Register HaRP as the default deploy daemon, as AIO does with its HaRP container.
+
+    The image of the container is built locally under its name on GHCR, so the daemon takes
+    images of ghcr.io from the local Docker instead of pulling them.
+    """
+    changed = False
+    # Without any daemon the command answers in plain text even when asked for JSON.
+    if not re.search(rf"\b{DAEMON}\b", occ("app_api:daemon:list").stdout):
+        occ(
+            "app_api:daemon:register", DAEMON, "HaRP (dev)", "docker-install", "http",
+            "appapi-harp:8780", "http://nextcloud", "--net", "pult-dev_default", "--harp",
+            "--harp_frp_address", "appapi-harp:8782", "--harp_shared_key", env["HARP_KEY"],
+            "--set-default",
+        )
+        changed = True
+    if "ghcr.io" not in occ("app_api:daemon:registry:list", DAEMON).stdout:
+        occ("app_api:daemon:registry:add", DAEMON, "--registry-from", "ghcr.io", "--registry-to", "local")
+        changed = True
+    return changed
+
+
 def pdf(text: str, pages: int = 1) -> bytes:
     """An A4 PDF whose pages show the file name and their number, so a test can see which
     file and which page opened."""
@@ -292,6 +317,9 @@ def main() -> int:
     sys.stdout.reconfigure(errors="replace")
     env = read_env()
     changes = []
+
+    if register_daemon(env):
+        changes.append(f"deploy daemon {DAEMON}")
 
     existing_users = json.loads(occ("user:list", "--output=json").stdout)
     for user in USERS:
