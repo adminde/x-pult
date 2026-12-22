@@ -13,6 +13,7 @@ use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\InvalidSettings;
+use OCA\XPult\Service\Settings;
 use OCA\XPult\Service\ThemeFiles;
 use OCA\XPult\Service\Workspaces;
 use OCA\XPult\Service\WorkspaceValidator;
@@ -40,6 +41,7 @@ class WorkspaceController extends Controller {
 		IRequest $request,
 		private IUserSession $userSession,
 		private Access $access,
+		private Settings $settings,
 		private Workspaces $workspaces,
 		private WorkspaceValidator $validator,
 		private ThemeFiles $themeFiles,
@@ -54,6 +56,47 @@ class WorkspaceController extends Controller {
 	public function index(): JSONResponse {
 		$user = $this->userSession->getUser();
 		return new JSONResponse(['workspaces' => $user === null ? [] : $this->access->workspacesOf($user)]);
+	}
+
+	/**
+	 * Makes a folder of the manager's own files a current folder. Its other managers see it
+	 * as soon as they find it in their files too.
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/workspaces')]
+	public function add(mixed $fileId = null): JSONResponse {
+		$user = $this->userSession->getUser();
+		if ($user === null || !$this->access->isManager($user)) {
+			return $this->forbidden();
+		}
+		if (!is_int($fileId) || !$this->access->canSee($user, $fileId)) {
+			return $this->invalid($this->l->t('A chosen folder was not found in your files'));
+		}
+		$before = $this->settings->currentFolders();
+		if (!in_array($fileId, $before, true)) {
+			$after = [...$before, $fileId];
+			$this->settings->saveCurrentFolders($after);
+			$this->workspaces->sync($before, $after);
+		}
+		return new JSONResponse(['workspaces' => $this->access->workspacesOf($user)]);
+	}
+
+	/**
+	 * Ends a current folder: its settings and pictures go, its files stay as they are.
+	 */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/workspaces/{id}', requirements: ['id' => '\d+'])]
+	public function remove(int $id): JSONResponse {
+		$user = $this->manager($id);
+		if ($user === null) {
+			return $this->forbidden();
+		}
+		$before = $this->settings->currentFolders();
+		$after = array_values(array_filter($before, fn (int $folder) => $folder !== $id));
+		$this->settings->saveCurrentFolders($after);
+		$this->workspaces->sync($before, $after);
+		$this->themeFiles->deleteAll($id);
+		return new JSONResponse(['workspaces' => $this->access->workspacesOf($user)]);
 	}
 
 	#[NoAdminRequired]

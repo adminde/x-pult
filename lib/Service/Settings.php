@@ -13,9 +13,9 @@ use OCA\XPult\AppInfo\Application;
 use OCP\IAppConfig;
 
 /**
- * The settings of the whole instance, which only Nextcloud admins enter: who may read, who may
- * manage, the current folders and the sound. Everything else belongs to one current folder
- * (Workspaces). Every value is band specific, so none has a default other than empty (ADR 0003).
+ * The settings of the whole instance: who may read, who may manage and the sound, which only
+ * Nextcloud admins enter, and the list of current folders, which the managers fill from their
+ * own files. Everything else belongs to one current folder (Workspaces). Every value is band specific, so none has a default other than empty (ADR 0003).
  *
  * Folders are stored by file id, not by path: a file id survives renaming and moving the
  * folder, and the same id names the folder in the file tree of every user it is shared with,
@@ -88,17 +88,21 @@ class Settings {
 	 * @param list<string> $readUsers
 	 * @param list<string> $manageGroups
 	 * @param list<string> $manageUsers
-	 * @param list<int> $currentFolders
 	 * @param array<string, mixed> $sound
 	 */
-	public function saveInstance(array $readGroups, array $readUsers, array $manageGroups, array $manageUsers,
-		array $currentFolders, array $sound): void {
+	public function saveInstance(array $readGroups, array $readUsers, array $manageGroups, array $manageUsers, array $sound): void {
 		$this->appConfig->setValueArray(Application::APP_ID, self::READ_GROUPS, $readGroups);
 		$this->appConfig->setValueArray(Application::APP_ID, self::READ_USERS, $readUsers);
 		$this->appConfig->setValueArray(Application::APP_ID, self::MANAGE_GROUPS, $manageGroups);
 		$this->appConfig->setValueArray(Application::APP_ID, self::MANAGE_USERS, $manageUsers);
-		$this->appConfig->setValueArray(Application::APP_ID, self::CURRENT_FOLDERS, $currentFolders);
 		$this->appConfig->setValueArray(Application::APP_ID, self::SOUND, $sound);
+	}
+
+	/**
+	 * @param list<int> $currentFolders
+	 */
+	public function saveCurrentFolders(array $currentFolders): void {
+		$this->appConfig->setValueArray(Application::APP_ID, self::CURRENT_FOLDERS, $currentFolders);
 	}
 
 	/**

@@ -27,8 +27,10 @@ class CatalogTest extends TestCase {
 	private int $sectionsId;
 	private Catalog $catalog;
 	private IRootFolder $rootFolder;
-	/** @var array{list<string>, list<string>, list<string>, list<string>, list<int>, array<string, mixed>} */
+	/** @var array{list<string>, list<string>, list<string>, list<string>, array<string, mixed>} */
 	private array $saved;
+	/** @var list<int> */
+	private array $folders;
 	private int $percussionId;
 	private int $conductorId;
 
@@ -39,14 +41,16 @@ class CatalogTest extends TestCase {
 		$this->rootFolder = Server::get(IRootFolder::class);
 		$this->workspaces = Server::get(Workspaces::class);
 		$this->saved = [$this->settings->readGroups(), $this->settings->readUsers(), $this->settings->manageGroups(),
-			$this->settings->manageUsers(), $this->settings->currentFolders(), $this->settings->sound()];
+			$this->settings->manageUsers(), $this->settings->sound()];
+		$this->folders = $this->settings->currentFolders();
 
 		$admin = $this->rootFolder->getUserFolder('admin');
 		$this->percussionId = $admin->get('Sections/Percussion')->getId();
 		$this->conductorId = $admin->get('Sections/Conductor')->getId();
 		// The folder Sections stands in for a current folder that holds two sections.
 		$this->sectionsId = $admin->get('Sections')->getId();
-		$this->settings->saveInstance(['members'], [], [], [], [$this->sectionsId], $this->saved[5]);
+		$this->settings->saveInstance(['members'], [], [], [], $this->saved[4]);
+		$this->settings->saveCurrentFolders([$this->sectionsId]);
 		$section = fn (int $fileId, string $name) => ['fileId' => $fileId, 'name' => $name, 'parts' => [], 'files' => [], 'groups' => [], 'flat' => true];
 		$this->workspaces->save($this->sectionsId, ['sections' => [
 			$section($this->percussionId, 'Percussion'),
@@ -57,6 +61,7 @@ class CatalogTest extends TestCase {
 	protected function tearDown(): void {
 		$this->workspaces->delete($this->sectionsId);
 		$this->settings->saveInstance(...$this->saved);
+		$this->settings->saveCurrentFolders($this->folders);
 		parent::tearDown();
 	}
 

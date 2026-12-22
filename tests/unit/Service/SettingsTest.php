@@ -33,7 +33,8 @@ class SettingsTest extends TestCase {
 	}
 
 	public function testInstanceRoundTrips(): void {
-		$this->settings->saveInstance(['members'], ['member3'], ['directors'], ['manager1'], [41, 42], ['softer' => 21.0]);
+		$this->settings->saveInstance(['members'], ['member3'], ['directors'], ['manager1'], ['softer' => 21.0]);
+		$this->settings->saveCurrentFolders([41, 42]);
 
 		$this->assertSame(['members'], $this->settings->readGroups());
 		$this->assertSame(['member3'], $this->settings->readUsers());

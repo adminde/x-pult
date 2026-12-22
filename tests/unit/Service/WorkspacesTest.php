@@ -52,7 +52,7 @@ class WorkspacesTest extends TestCase {
 	}
 
 	public function testSectionsOfAllCurrentFolders(): void {
-		$this->settings->saveInstance([], [], [], [], [41, 42], []);
+		$this->settings->saveCurrentFolders([41, 42]);
 		$this->workspaces->save(41, ['sections' => [$this->section(11, 'Trumpet 1')]] + WorkspaceValidator::defaults());
 		$this->workspaces->save(42, ['sections' => [$this->section(21, 'Vocals'), $this->section(11, 'Trumpet 1')]] + WorkspaceValidator::defaults());
 		// A folder that is no longer a current folder does not count.
@@ -72,7 +72,7 @@ class WorkspacesTest extends TestCase {
 
 	public function testFirstCurrentFolderTakesTheLegacySections(): void {
 		$this->stored['sections'] = [['fileId' => 12, 'name' => 'Trumpet 1']];
-		$this->settings->saveInstance([], [], [], [], [41], []);
+		$this->settings->saveCurrentFolders([41]);
 
 		$this->workspaces->sync([], [41]);
 

@@ -13,6 +13,7 @@ use OCA\XPult\Controller\WorkspaceController;
 use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\Fields;
+use OCA\XPult\Service\Settings;
 use OCA\XPult\Service\ThemeFiles;
 use OCA\XPult\Service\Workspaces;
 use OCA\XPult\Service\WorkspaceValidator;
@@ -27,6 +28,7 @@ use PHPUnit\Framework\TestCase;
 
 class WorkspaceControllerTest extends TestCase {
 	private Access&MockObject $access;
+	private Settings&MockObject $settings;
 	private Workspaces&MockObject $workspaces;
 	private ThemeFiles&MockObject $themeFiles;
 	private Catalog&MockObject $catalog;
@@ -36,6 +38,7 @@ class WorkspaceControllerTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->access = $this->createMock(Access::class);
+		$this->settings = $this->createMock(Settings::class);
 		$this->workspaces = $this->createMock(Workspaces::class);
 		$this->themeFiles = $this->createMock(ThemeFiles::class);
 		$this->catalog = $this->createMock(Catalog::class);
@@ -46,7 +49,7 @@ class WorkspaceControllerTest extends TestCase {
 		$user->method('getUID')->willReturn('manager1');
 		$session = $this->createMock(IUserSession::class);
 		$session->method('getUser')->willReturn($user);
-		$this->controller = new WorkspaceController($this->request, $session, $this->access, $this->workspaces,
+		$this->controller = new WorkspaceController($this->request, $session, $this->access, $this->settings, $this->workspaces,
 			new WorkspaceValidator(new Fields($l10n)), $this->themeFiles, $this->catalog, $l10n);
 	}
 
@@ -119,5 +122,47 @@ class WorkspaceControllerTest extends TestCase {
 		$this->request->method('getUploadedFile')->willReturn(null);
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller->upload(41, 'cover')->getStatus());
+	}
+
+	public function testManagerAddsAFolderTheySee(): void {
+		$this->access->method('isManager')->willReturn(true);
+		$this->access->method('canSee')->willReturn(true);
+		$this->settings->method('currentFolders')->willReturn([41]);
+		$this->settings->expects($this->once())->method('saveCurrentFolders')->with([41, 42]);
+		$this->workspaces->expects($this->once())->method('sync')->with([41], [41, 42]);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller->add(42)->getStatus());
+	}
+
+	public function testAddRefusesFolderTheManagerDoesNotSee(): void {
+		$this->access->method('isManager')->willReturn(true);
+		$this->access->method('canSee')->willReturn(false);
+		$this->settings->expects($this->never())->method('saveCurrentFolders');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller->add(42)->getStatus());
+	}
+
+	public function testReaderMayNotAdd(): void {
+		$this->access->method('isManager')->willReturn(false);
+		$this->settings->expects($this->never())->method('saveCurrentFolders');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->add(42)->getStatus());
+	}
+
+	public function testRemoveDropsTheFolderAndItsPictures(): void {
+		$this->access->method('canManage')->willReturn(true);
+		$this->settings->method('currentFolders')->willReturn([41, 42]);
+		$this->settings->expects($this->once())->method('saveCurrentFolders')->with([42]);
+		$this->workspaces->expects($this->once())->method('sync')->with([41, 42], [42]);
+		$this->themeFiles->expects($this->once())->method('deleteAll')->with(41);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller->remove(41)->getStatus());
+	}
+
+	public function testRemoveOfAnotherFolderIs403(): void {
+		$this->access->method('canManage')->willReturn(false);
+		$this->settings->expects($this->never())->method('saveCurrentFolders');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->remove(41)->getStatus());
 	}
 }

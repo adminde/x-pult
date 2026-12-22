@@ -24,8 +24,10 @@ class AccessTest extends TestCase {
 	private Settings $settings;
 	private Access $access;
 	private IUserManager $userManager;
-	/** @var array{list<string>, list<string>, list<string>, list<string>, list<int>, array<string, mixed>} */
+	/** @var array{list<string>, list<string>, list<string>, list<string>, array<string, mixed>} */
 	private array $saved;
+	/** @var list<int> */
+	private array $folders;
 	private int $percussionId;
 
 	protected function setUp(): void {
@@ -34,16 +36,18 @@ class AccessTest extends TestCase {
 		$this->access = Server::get(Access::class);
 		$this->userManager = Server::get(IUserManager::class);
 		$this->saved = [$this->settings->readGroups(), $this->settings->readUsers(), $this->settings->manageGroups(),
-			$this->settings->manageUsers(), $this->settings->currentFolders(), $this->settings->sound()];
+			$this->settings->manageUsers(), $this->settings->sound()];
+		$this->folders = $this->settings->currentFolders();
 
 		$admin = Server::get(IRootFolder::class)->getUserFolder('admin');
 		$this->percussionId = $admin->get('Sections/Percussion')->getId();
-		$this->settings->saveInstance($this->saved[0], $this->saved[1], [], ['member1', 'member2'],
-			[$this->percussionId], $this->saved[5]);
+		$this->settings->saveInstance($this->saved[0], $this->saved[1], [], ['member1', 'member2'], $this->saved[4]);
+		$this->settings->saveCurrentFolders([$this->percussionId]);
 	}
 
 	protected function tearDown(): void {
 		$this->settings->saveInstance(...$this->saved);
+		$this->settings->saveCurrentFolders($this->folders);
 		parent::tearDown();
 	}
 
