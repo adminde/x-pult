@@ -84,6 +84,7 @@
 					:key="job.id"
 					:job="job"
 					:piece-name="job.piece ? nameOf(job) : ''"
+					:confirmed="confirmed.has(job.id)"
 					@show-preview="preview = job" />
 			</template>
 		</template>
@@ -149,6 +150,8 @@ const fileInput = ref(null)
 const awaited = new Set()
 let target = null
 let timer = null
+// Set when the panel goes, so that an answer still on its way schedules no further round.
+let stopped = false
 
 const checking = computed(() => overview.value.active.some((job) => job.action === 'check'))
 
@@ -166,6 +169,10 @@ function locked(piece) {
 	return !overview.value.backendRunning || overview.value.active.some((job) => job.piece === piece.id)
 }
 
+// The previews a run was started from; Pult confirms each preview once.
+const confirmed = computed(() => new Set([...(overview.value?.active ?? []), ...(overview.value?.recent ?? [])]
+	.map((job) => job.previewId).filter((id) => id !== null)))
+
 function apply(state) {
 	overview.value = state
 	for (const job of state.recent) {
@@ -181,11 +188,17 @@ function apply(state) {
 async function refresh() {
 	clearTimeout(timer)
 	try {
-		apply(await fetchJobs(props.workspace.fileId))
+		const state = await fetchJobs(props.workspace.fileId)
+		if (stopped) {
+			return
+		}
+		apply(state)
 	} catch {
 		// The next round tries again; a page left open must not fill up with messages.
 	}
-	timer = setTimeout(refresh, overview.value?.active.length > 0 ? BUSY_MS : IDLE_MS)
+	if (!stopped) {
+		timer = setTimeout(refresh, overview.value?.active.length > 0 ? BUSY_MS : IDLE_MS)
+	}
 }
 
 async function start(action, piece) {
@@ -272,7 +285,10 @@ async function uploadNewPiece() {
 }
 
 onMounted(refresh)
-onUnmounted(() => clearTimeout(timer))
+onUnmounted(() => {
+	stopped = true
+	clearTimeout(timer)
+})
 </script>
 
 <style scoped>

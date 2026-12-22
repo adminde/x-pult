@@ -332,6 +332,11 @@ OC.L10N.register(
         "The SoundFonts the sounds below may play, as SF2 or SF3 files. MS Basic comes with MuseScore. Swell and fade-in need an SF2 file.": "Die SoundFonts, die die Klänge unten spielen dürfen, als SF2- oder SF3-Dateien. MS Basic ist in MuseScore enthalten. Anschwellen und Einblenden brauchen eine SF2-Datei.",
         "The sound of %1$s plays %2$s, choose another SoundFont first": "Der Klang von %1$s spielt %2$s, wähle zuerst einen anderen SoundFont",
         "Upload SoundFont": "SoundFont hochladen",
-        "Upload the SoundFont %s first": "Lade zuerst den SoundFont %s hoch"
+        "Upload the SoundFont %s first": "Lade zuerst den SoundFont %s hoch",
+        "This preview was confirmed already, start a new preview": "Diese Vorschau wurde schon bestätigt, starte eine neue Vorschau",
+        "The container did not report the end of the job": "Der Container hat das Ende des Auftrags nicht gemeldet",
+        "%s may no longer manage this folder": "%s darf diesen Ordner nicht mehr verwalten",
+        "The job could not be prepared: %s": "Der Auftrag konnte nicht vorbereitet werden: %s",
+        "The SoundFont could not be stored": "Der SoundFont konnte nicht gespeichert werden"
     },
 "nplurals=2; plural=(n != 1);");

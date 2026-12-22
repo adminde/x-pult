@@ -24,8 +24,8 @@ use OCP\IRequest;
 
 /**
  * The routes of the container. Only an ExApp reaches them (#[ExAppRequired]): AppAPI checks
- * the secret of the ExApp before the request gets here. The container calls them without a
- * user and acts on the files as the user of each job.
+ * the secret of the ExApp before the request gets here. The container claims and ends the
+ * jobs without a user, and fetches SoundFonts and works on the files as the user of a job.
  */
 class BackendController extends OCSController {
 	public function __construct(

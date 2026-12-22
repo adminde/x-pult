@@ -37,7 +37,7 @@
 				</ul>
 			</template>
 		</template>
-		<NcButton v-if="job.mode === 'preview' && job.state === 'done'" variant="secondary" @click="emit('show-preview')">
+		<NcButton v-if="job.mode === 'preview' && job.state === 'done' && !confirmed" variant="secondary" @click="emit('show-preview')">
 			{{ t('pult', 'Show preview') }}
 		</NcButton>
 	</details>
@@ -52,6 +52,8 @@ defineProps({
 	job: { type: Object, required: true },
 	// Empty for a check of all pieces.
 	pieceName: { type: String, default: '' },
+	// Whether a run was started from this preview already.
+	confirmed: { type: Boolean, default: false },
 })
 const emit = defineEmits(['show-preview'])
 </script>

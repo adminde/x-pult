@@ -75,6 +75,28 @@ class JobsTest extends TestCase {
 		$this->assertNull($this->jobs->claim());
 	}
 
+	public function testOnlyAWaitingJobIsCancelledInTheDatabase(): void {
+		$waiting = $this->jobs->start($this->manager, $this->current, Job::BUILD, $this->piece);
+		$this->assertTrue($this->mapper->cancel($waiting->getId(), 1));
+		$this->assertSame(Job::CANCELLED, $this->mapper->byId($waiting->getId())?->getState());
+
+		$claimed = $this->jobs->start($this->manager, $this->current, Job::BUILD, $this->piece);
+		$this->assertNotNull($this->jobs->claim());
+		$this->assertFalse($this->mapper->cancel($claimed->getId(), 1));
+		$this->assertSame(Job::RUNNING, $this->mapper->byId($claimed->getId())?->getState());
+	}
+
+	public function testAPreviewKnowsWhetherARunWasStartedFromIt(): void {
+		$preview = $this->jobs->start($this->manager, $this->current, Job::DISTRIBUTE, $this->piece);
+		$this->assertFalse($this->mapper->hasRunOf($preview->getId()));
+
+		$this->jobs->claim();
+		$this->jobs->finish($preview->getId(), Job::DONE, '', ['operations' => [], 'problems' => []]);
+		$this->jobs->confirm($this->manager, $preview->getId());
+
+		$this->assertTrue($this->mapper->hasRunOf($preview->getId()));
+	}
+
 	public function testTheLogoComesWithTheJob(): void {
 		$this->jobs->start($this->manager, $this->current, Job::BUILD, $this->piece);
 

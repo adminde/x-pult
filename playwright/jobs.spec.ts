@@ -22,6 +22,12 @@ test.beforeAll(async ({ browser }, testInfo) => {
 	})
 })
 
+// The page polls the overview of the jobs while a test ends; an answer still on its way
+// through a route of that test would fail the next one.
+test.afterEach(async ({ page }) => {
+	await page.unrouteAll({ behavior: 'ignoreErrors' })
+})
+
 async function openCurrent(page: Page): Promise<void> {
 	await login(page, 'manager')
 	await page.goto('apps/pult/')
@@ -118,6 +124,22 @@ test('a preview with problems cannot be confirmed, one without problems can', as
 	await dialog.getByRole('button', { name: 'Distribute now' }).click()
 	await expect(dialog).toHaveCount(0)
 	expect(confirmed).toBe(true)
+})
+
+test('a preview a run was started from cannot be shown for confirming again', async ({ page }) => {
+	await openCurrent(page)
+	await changeOverview(page, (overview) => {
+		const etude = pieceId(overview, 'Etude')
+		overview.recent = [
+			job(999008, etude, { action: 'distribute', state: 'done', finished: 2, previewId: 999007 }),
+			job(999007, etude, { action: 'distribute', mode: 'preview', state: 'done', finished: 1, result: { piece: 'Etude', operations: [], problems: [], notes: [] } }),
+		]
+	})
+	await page.goto(`apps/pult/#/manage/${currentId}`)
+
+	await page.getByTestId('job-999007').locator('summary').click()
+	await expect(page.getByTestId('job-999007')).toContainText('done')
+	await expect(page.getByTestId('job-999007').getByRole('button', { name: 'Show preview' })).toHaveCount(0)
 })
 
 test('a member gets 403 for the jobs and the uploads', async ({ page }) => {

@@ -19,6 +19,8 @@ use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IUser;
+use OCP\IUserManager;
+use Psr\Log\LoggerInterface;
 
 /**
  * The jobs of the managers and the queue the container works through, one job at a time.
@@ -42,8 +44,10 @@ class Jobs {
 		private Workspaces $workspaces,
 		private IRootFolder $rootFolder,
 		private IAppConfig $appConfig,
+		private IUserManager $userManager,
 		private ITimeFactory $time,
 		private IL10N $l,
+		private LoggerInterface $logger,
 	) {
 	}
 
@@ -92,6 +96,9 @@ class Jobs {
 		if ($preview->getMode() !== Job::PREVIEW || $preview->getState() !== Job::DONE || $preview->hasProblems()) {
 			throw new InvalidJob($this->l->t('Only a finished preview without problems can be confirmed'));
 		}
+		if ($this->mapper->hasRunOf($previewId)) {
+			throw new InvalidJob($this->l->t('This preview was confirmed already, start a new preview'));
+		}
 		foreach ($this->mapper->active($preview->getWorkspace()) as $active) {
 			if ($active->getAction() === $preview->getAction() && $active->getPiece() === $preview->getPiece()) {
 				throw new InvalidJob($this->l->t('This job is waiting or running already'));
@@ -116,22 +123,25 @@ class Jobs {
 		if ($job === null || !$this->access->canManage($user, $job->getWorkspace())) {
 			throw new InvalidJob($this->l->t('The job was not found'));
 		}
-		if ($job->getState() !== Job::QUEUED) {
+		// Guarded in the database as well, since the container may claim the job meanwhile.
+		if ($job->getState() !== Job::QUEUED || !$this->mapper->cancel($id, $this->time->getTime())) {
 			throw new InvalidJob($this->l->t('Only a waiting job can be cancelled'));
 		}
-		$job->setState(Job::CANCELLED);
-		$job->setFinished($this->time->getTime());
-		$this->mapper->update($job);
 	}
 
 	/**
 	 * The next job for the container with what it needs, or null when there is none. A job
-	 * whose folders are gone since it was queued ends as failed and the next one is taken.
+	 * whose folders are gone since it was queued, whose manager may no longer manage its
+	 * folder or that cannot be prepared ends as failed and the next one is taken.
+	 *
+	 * The container claims only when it has no job, so a job still running then is one whose
+	 * end never reached Pult; it ends as failed rather than locking its piece.
 	 *
 	 * @return ?array<string, mixed>
 	 */
 	public function claim(): ?array {
 		$this->seen();
+		$this->endRunning($this->l->t('The container did not report the end of the job'));
 		while (true) {
 			$next = $this->mapper->queued(1)[0] ?? null;
 			if ($next === null) {
@@ -140,12 +150,20 @@ class Jobs {
 			if (!$this->mapper->claim($next->getId(), $this->time->getTime())) {
 				continue;
 			}
+			$user = $this->userManager->get($next->getUserId());
+			if ($user === null || !$this->access->canManage($user, $next->getWorkspace())) {
+				$this->finish($next->getId(), Job::FAILED, $this->l->t('%s may no longer manage this folder', [$next->getUserId()]), null);
+				continue;
+			}
 			$previewId = $next->getPreviewId();
 			$preview = $previewId !== null ? $this->mapper->byId($previewId) : null;
 			try {
 				return $this->payload->of($next, $preview);
 			} catch (InvalidJob $e) {
 				$this->finish($next->getId(), Job::FAILED, $e->getMessage(), null);
+			} catch (\Throwable $e) {
+				$this->logger->error('Pult could not prepare job ' . $next->getId(), ['exception' => $e]);
+				$this->finish($next->getId(), Job::FAILED, $this->l->t('The job could not be prepared: %s', [$e->getMessage()]), null);
 			}
 		}
 	}
@@ -181,9 +199,13 @@ class Jobs {
 	 */
 	public function reset(): void {
 		$this->seen();
+		$this->endRunning($this->l->t('The container restarted during the job'));
+	}
+
+	private function endRunning(string $reason): void {
 		foreach ($this->mapper->running() as $job) {
 			$job->setState(Job::FAILED);
-			$job->setLog(trim(($job->getLog() ?? '') . "\n" . $this->l->t('The container restarted during the job')));
+			$job->setLog(trim(($job->getLog() ?? '') . "\n" . $reason));
 			$job->setFinished($this->time->getTime());
 			$job->setProgress(null);
 			$this->mapper->update($job);

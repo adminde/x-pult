@@ -23,8 +23,10 @@ use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IUser;
+use OCP\IUserManager;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 class JobsTest extends TestCase {
 	private const NOW = 1_800_000_000;
@@ -36,6 +38,7 @@ class JobsTest extends TestCase {
 	private IRootFolder&MockObject $rootFolder;
 	private IAppConfig&MockObject $appConfig;
 	private Folder&MockObject $userFolder;
+	private IUserManager&MockObject $userManager;
 	private Jobs $jobs;
 	private IUser $user;
 
@@ -58,7 +61,10 @@ class JobsTest extends TestCase {
 		$user->method('getUID')->willReturn('manager1');
 		$this->user = $user;
 		$this->mapper->method('insert')->willReturnArgument(0);
-		$this->jobs = new Jobs($this->mapper, $this->payload, $this->access, $this->workspaces, $this->rootFolder, $this->appConfig, $time, $l10n);
+		$this->userManager = $this->createMock(IUserManager::class);
+		$this->userManager->method('get')->willReturnCallback(fn (string $uid) => $uid === 'manager1' ? $user : null);
+		$this->jobs = new Jobs($this->mapper, $this->payload, $this->access, $this->workspaces, $this->rootFolder, $this->appConfig,
+			$this->userManager, $time, $l10n, $this->createMock(LoggerInterface::class));
 	}
 
 	private function job(int $id, string $action, string $mode, string $state, ?int $piece = 5, ?array $result = null, int $finished = self::NOW): Job {
@@ -154,13 +160,36 @@ class JobsTest extends TestCase {
 		$waiting = $this->job(1, Job::BUILD, Job::RUN, Job::QUEUED);
 		$this->mapper->method('byId')->willReturnMap([[1, $waiting], [2, $this->job(2, Job::BUILD, Job::RUN, Job::RUNNING)]]);
 
+		$this->mapper->expects($this->once())->method('cancel')->with(1, self::NOW)->willReturn(true);
+
 		$this->jobs->cancel($this->user, 1);
-		$this->assertSame(Job::CANCELLED, $waiting->getState());
 		$this->expectExceptionMessage('Only a waiting job can be cancelled');
 		$this->jobs->cancel($this->user, 2);
 	}
 
+	public function testACancelLosesToAClaimThatCameFirst(): void {
+		$this->access->method('canManage')->willReturn(true);
+		$this->mapper->method('byId')->willReturn($this->job(1, Job::BUILD, Job::RUN, Job::QUEUED));
+		// The container claimed the job between the read and the update.
+		$this->mapper->method('cancel')->willReturn(false);
+
+		$this->expectExceptionMessage('Only a waiting job can be cancelled');
+		$this->jobs->cancel($this->user, 1);
+	}
+
+	public function testAPreviewIsConfirmedOnlyOnce(): void {
+		$this->access->method('canManage')->willReturn(true);
+		$this->mapper->method('active')->willReturn([]);
+		$this->mapper->method('byId')->willReturn($this->job(2, Job::DISTRIBUTE, Job::PREVIEW, Job::DONE, 5, ['problems' => []]));
+		$this->mapper->method('hasRunOf')->with(2)->willReturn(true);
+		$this->mapper->expects($this->never())->method('insert');
+
+		$this->expectExceptionMessage('This preview was confirmed already, start a new preview');
+		$this->jobs->confirm($this->user, 2);
+	}
+
 	public function testAClaimSkipsAJobAnotherClaimTookFirst(): void {
+		$this->access->method('canManage')->willReturn(true);
 		$first = $this->job(1, Job::BUILD, Job::RUN, Job::QUEUED);
 		$second = $this->job(2, Job::BUILD, Job::RUN, Job::QUEUED);
 		$this->mapper->method('queued')->willReturnOnConsecutiveCalls([$first], [$second]);
@@ -171,6 +200,7 @@ class JobsTest extends TestCase {
 	}
 
 	public function testAClaimEndsAJobWhoseFoldersAreGoneAndTakesTheNext(): void {
+		$this->access->method('canManage')->willReturn(true);
 		$gone = $this->job(1, Job::BUILD, Job::RUN, Job::QUEUED);
 		$this->mapper->method('queued')->willReturnOnConsecutiveCalls([$gone], []);
 		$this->mapper->method('claim')->willReturn(true);
@@ -182,6 +212,47 @@ class JobsTest extends TestCase {
 
 		$this->assertNull($this->jobs->claim());
 		$this->assertSame([Job::FAILED, 'The current folder is not in your files any more'], [$gone->getState(), $gone->getLog()]);
+	}
+
+	public function testAClaimEndsTheJobsTheContainerLeftRunning(): void {
+		// The container claims only when it has no job, so a job still running is one whose
+		// end never reached Pult.
+		$left = $this->job(1, Job::BUILD, Job::RUN, Job::RUNNING);
+		$this->mapper->method('running')->willReturn([$left]);
+		$this->mapper->method('queued')->willReturn([]);
+
+		$this->assertNull($this->jobs->claim());
+		$this->assertSame([Job::FAILED, 'The container did not report the end of the job'], [$left->getState(), $left->getLog()]);
+	}
+
+	public function testAClaimEndsAJobThatCannotBePreparedAndTakesTheNext(): void {
+		$broken = $this->job(1, Job::BUILD, Job::RUN, Job::QUEUED);
+		$this->mapper->method('queued')->willReturnOnConsecutiveCalls([$broken], []);
+		$this->mapper->method('claim')->willReturn(true);
+		$this->access->method('canManage')->willReturn(true);
+		$this->payload->method('of')->willThrowException(new \RuntimeException('storage not available'));
+		$this->mapper->method('byId')->willReturnCallback(function () use ($broken) {
+			$broken->setState(Job::RUNNING);
+			return $broken;
+		});
+
+		$this->assertNull($this->jobs->claim());
+		$this->assertSame([Job::FAILED, 'The job could not be prepared: storage not available'], [$broken->getState(), $broken->getLog()]);
+	}
+
+	public function testAClaimEndsAJobOfSomebodyWhoNoLongerManagesTheFolder(): void {
+		$job = $this->job(1, Job::DISTRIBUTE, Job::RUN, Job::QUEUED);
+		$this->mapper->method('queued')->willReturnOnConsecutiveCalls([$job], []);
+		$this->mapper->method('claim')->willReturn(true);
+		$this->access->method('canManage')->willReturn(false);
+		$this->payload->expects($this->never())->method('of');
+		$this->mapper->method('byId')->willReturnCallback(function () use ($job) {
+			$job->setState(Job::RUNNING);
+			return $job;
+		});
+
+		$this->assertNull($this->jobs->claim());
+		$this->assertSame([Job::FAILED, 'manager1 may no longer manage this folder'], [$job->getState(), $job->getLog()]);
 	}
 
 	public function testResetEndsTheJobsAContainerLeftRunning(): void {

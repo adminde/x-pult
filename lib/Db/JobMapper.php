@@ -62,6 +62,33 @@ class JobMapper extends QBMapper {
 	}
 
 	/**
+	 * Cancels a job that still waits. False when the container claimed it first.
+	 */
+	public function cancel(int $id, int $now): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('state', $qb->createNamedParameter(Job::CANCELLED))
+			->set('finished', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('state', $qb->createNamedParameter(Job::QUEUED)));
+		return $qb->executeStatement() === 1;
+	}
+
+	/**
+	 * Whether a run was started from the preview.
+	 */
+	public function hasRunOf(int $previewId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')->from($this->getTableName())
+			->where($qb->expr()->eq('preview_id', $qb->createNamedParameter($previewId, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
+	/**
 	 * The queued and running jobs of a current folder.
 	 *
 	 * @return list<Job>
