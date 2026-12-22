@@ -14,10 +14,13 @@ Stages:
   build        npm ci and the production build of the frontend.
   integration  PHPUnit inside the local instance of dev/, against the seeded files.
   browser      Playwright against the local instance of dev/.
+  container    tools/gates/container.py: build, distribute, check and archive the seeded
+               piece in the deployed container, as the manager, and restore the files.
 
 The PHP tools run in the composer:2 container, so the machine needs Docker but no PHP.
-Without the local instance, integration and browser are "not checked", which never counts
-as green: the last line names them.
+Without the local instance, integration, browser and container are "not checked", and so is
+container without the deployed container, which never counts as green: the last line names
+them.
 """
 
 from __future__ import annotations
@@ -162,6 +165,12 @@ def stage_browser() -> int:
     return GREEN if run([npx, "playwright", "test", "--reporter=line"]) == 0 else RED
 
 
+def stage_container() -> int:
+    if not docker_ready() or not instance_ready():
+        return NOT_CHECKED
+    return run([sys.executable, str(ROOT / "tools" / "gates" / "container.py")])
+
+
 STAGES: dict[str, Callable[[], int]] = {
     "pre-commit": stage_pre_commit,
     "format": stage_format,
@@ -171,6 +180,7 @@ STAGES: dict[str, Callable[[], int]] = {
     "build": stage_build,
     "integration": stage_integration,
     "browser": stage_browser,
+    "container": stage_container,
 }
 
 

@@ -44,6 +44,11 @@ sets the app settings: the group `members` reads, and the four folders are the s
 of silence, and the video is the sample video Nextcloud gives every new account, unless
 `SEED_VIDEO_PATH` names another MP4.
 
+For the management page the seed adds `manager`, who manages the current folder `Current`
+with the piece `Etude` (its MusicXML in `Etude/Data/`), the archive `Archive` and the section
+folders `Desks/Front desk` and `Desks/Score desk`, all owned by the admin and shared with the
+manager. The MusicXML is generated: four bars of a trumpet, nothing of the band.
+
 ## Tests without PHP on the machine
 
 ```
@@ -58,6 +63,18 @@ docker compose -f dev/compose.yaml exec -u www-data nextcloud php custom_apps/pu
 
 In Git Bash on Windows, prefix the `docker run` commands with `MSYS_NO_PATHCONV=1` so the
 paths reach Docker unchanged.
+
+## Container
+
+```
+python backend/dev.py build       # the image, as ghcr.io/adminde/x-pult-backend:<image-tag>
+python backend/dev.py register    # install it through dev_harp, again after every build
+python backend/dev.py logs        # follow its log
+python tools/gates/check.py --only container   # build, distribute, check, archive Etude
+```
+
+The stage `container` runs the jobs as `manager` through the API of the management page,
+deletes what they distributed and archived and lets the seed put `Etude` back.
 
 ## Occ
 
