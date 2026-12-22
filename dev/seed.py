@@ -243,12 +243,15 @@ def register_daemon(env: dict[str, str]) -> bool:
 
 def musicxml(title: str, part: str) -> bytes:
     """An invented piece of four bars for one part, in C, to build in the container."""
-    pitches = "CDEF GFED CEGE C".replace(" ", "")
+    bars = ["CDEF", "GFED", "CEGE", "C"]
     measures = []
-    for number in range(4):
+    for number, steps in enumerate(bars):
+        # Four quarters, or one whole note in the last bar.
+        kind, duration = ("quarter", 1) if len(steps) == 4 else ("whole", 4)
         notes = "".join(
-            f"<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>"
-            for step in pitches[number * 4 : number * 4 + 4]
+            f"<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>{duration}</duration>"
+            f"<type>{kind}</type></note>"
+            for step in steps
         )
         attributes = (
             "<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats>"

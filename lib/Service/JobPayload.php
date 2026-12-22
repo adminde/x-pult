@@ -82,10 +82,21 @@ class JobPayload {
 			'sections' => (object)$sections,
 			'settings' => json_decode($this->xsatzSettings->json($job->getWorkspace()), false, 512, JSON_THROW_ON_ERROR),
 			'pictures' => [
-				'logo' => $this->themeFiles->has($job->getWorkspace(), 'logo'),
-				'cover' => $this->themeFiles->has($job->getWorkspace(), 'cover'),
+				'logo' => $this->picture($job->getWorkspace(), 'logo'),
+				'cover' => $this->picture($job->getWorkspace(), 'cover'),
 			],
 			'preview' => $preview?->resultData(),
 		];
+	}
+
+	/**
+	 * The logo or the cover, base64 encoded: small enough to come with the job, which saves
+	 * the container a request.
+	 *
+	 * @return ?array{name: string, data: string}
+	 */
+	private function picture(int $workspace, string $kind): ?array {
+		$picture = $this->themeFiles->get($workspace, $kind);
+		return $picture === null ? null : ['name' => $picture['name'], 'data' => base64_encode($picture['data'])];
 	}
 }

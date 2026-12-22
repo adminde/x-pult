@@ -12,12 +12,10 @@ namespace OCA\XPult\Controller;
 use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\InvalidJob;
 use OCA\XPult\Service\Jobs;
-use OCA\XPult\Service\ThemeFiles;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\ExAppRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
-use OCP\AppFramework\Http\DataDownloadResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
@@ -31,7 +29,6 @@ class BackendController extends OCSController {
 	public function __construct(
 		IRequest $request,
 		private Jobs $jobs,
-		private ThemeFiles $themeFiles,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -76,20 +73,5 @@ class BackendController extends OCSController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 		return new DataResponse([]);
-	}
-
-	/**
-	 * The logo or the cover of a current folder, which X-Satz stamps on the PDFs and puts into
-	 * the tags of the MP3s.
-	 */
-	#[ExAppRequired]
-	#[NoCSRFRequired]
-	#[ApiRoute(verb: 'GET', url: '/api/v1/backend/pictures/{workspace}/{kind}', requirements: ['workspace' => '\d+', 'kind' => 'logo|cover'])]
-	public function picture(int $workspace, string $kind): DataResponse|DataDownloadResponse {
-		$picture = $this->themeFiles->get($workspace, $kind);
-		if ($picture === null) {
-			return new DataResponse([], Http::STATUS_NOT_FOUND);
-		}
-		return new DataDownloadResponse($picture['data'], $picture['name'], $picture['mime']);
 	}
 }

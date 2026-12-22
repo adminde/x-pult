@@ -1,23 +1,39 @@
 # SPDX-FileCopyrightText: 2026 X-Pult contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The app AppAPI starts: the lifecycle endpoints of the ExApp contract.
+"""The app AppAPI starts: the lifecycle endpoints of the ExApp contract and the worker.
 
-Nobody but AppAPI reaches the container, so it serves no routes of its own.
+Nobody but AppAPI reaches the container, so it serves no routes of its own: the worker fetches
+its jobs from Pult.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+
 from fastapi import FastAPI
-from nc_py_api import NextcloudApp
+from nc_py_api import AsyncNextcloudApp
 from nc_py_api.ex_app import run_app, set_handlers
 
+from .worker import work
 
-def enabled(enabled: bool, nc: NextcloudApp) -> str:
+
+async def enabled(enabled: bool, nc: AsyncNextcloudApp) -> str:
     return ""
 
 
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # The worker starts with the container, not with /enabled: AppAPI calls /enabled when the
+    # app is enabled, not when its container restarts.
+    worker = asyncio.create_task(work())
+    yield
+    worker.cancel()
+
+
 def create_app() -> FastAPI:
-    app = FastAPI()
+    app = FastAPI(lifespan=lifespan)
     set_handlers(app, enabled, default_init=False)
     return app
 

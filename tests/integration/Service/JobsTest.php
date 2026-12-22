@@ -12,7 +12,9 @@ namespace OCA\XPult\Tests\Integration\Service;
 use OCA\XPult\Db\Job;
 use OCA\XPult\Db\JobMapper;
 use OCA\XPult\Service\Jobs;
+use OCA\XPult\Service\ThemeFiles;
 use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Server;
@@ -21,6 +23,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * Jobs against the database and the seeded folders of dev/seed.py: the manager manages the
  * current folder Current with the piece Etude, whose sections lie in the admin's Sections.
+ *
+ * Every test runs in a transaction that it rolls back. A container that runs next to the tests
+ * would otherwise claim their jobs before they do.
  */
 class JobsTest extends TestCase {
 	private Jobs $jobs;
@@ -28,6 +33,8 @@ class JobsTest extends TestCase {
 	private IUser $manager;
 	private int $current;
 	private int $piece;
+	private IDBConnection $db;
+	private string $png = "\x89PNG\r\n\x1a\n fake";
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -39,12 +46,17 @@ class JobsTest extends TestCase {
 		$admin = Server::get(IRootFolder::class)->getUserFolder('admin');
 		$this->current = $admin->get('Current')->getId();
 		$this->piece = $admin->get('Current/Etude')->getId();
-		// The tests start with an empty queue and leave one behind.
+		// Outside the transaction: a rollback would forget the file but leave it on the disk.
+		Server::get(ThemeFiles::class)->put($this->current, 'logo', 'Band.png', $this->png);
+		$this->db = Server::get(IDBConnection::class);
+		$this->db->beginTransaction();
 		$this->mapper->deleteOf($this->current);
 	}
 
 	protected function tearDown(): void {
-		$this->mapper->deleteOf($this->current);
+		$this->db->rollBack();
+		// Only the file: IAppData keeps the folder in its cache for the next test of the run.
+		Server::get(ThemeFiles::class)->delete($this->current, 'logo');
 		parent::tearDown();
 	}
 
@@ -60,6 +72,15 @@ class JobsTest extends TestCase {
 		$this->assertEquals((object)['Trumpet 1' => '/Sections/Trumpet 1', 'Conductor' => '/Sections/Conductor'], $claimed['sections']);
 		$this->assertSame(Job::RUNNING, $this->mapper->byId($job->getId())?->getState());
 		$this->assertNull($this->jobs->claim());
+	}
+
+	public function testTheLogoComesWithTheJob(): void {
+		$this->jobs->start($this->manager, $this->current, Job::BUILD, $this->piece);
+
+		$claimed = $this->jobs->claim();
+
+		$this->assertSame(['logo' => ['name' => 'logo.png', 'data' => base64_encode($this->png)], 'cover' => null],
+			$claimed['pictures'] ?? null);
 	}
 
 	public function testARunCarriesThePreviewItWasConfirmedFrom(): void {

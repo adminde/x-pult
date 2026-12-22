@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: 2026 X-Pult contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
+import asyncio
+
 from pult_backend.main import create_app, enabled
 
 
@@ -12,5 +14,5 @@ def test_the_app_serves_the_lifecycle_of_appapi_and_no_init():
 
 
 def test_enabling_and_disabling_never_fail():
-    assert enabled(True, None) == ""
-    assert enabled(False, None) == ""
+    assert asyncio.run(enabled(True, None)) == ""
+    assert asyncio.run(enabled(False, None)) == ""
