@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-FileCopyrightText: 2026 X-Pult contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>pult</id>
+	<name>X-Pult</name>
+	<summary>The pieces of the band on one page each: sheets and recordings together</summary>
+	<description><![CDATA[X-Pult gives the members of a band one entry point to their music. The page
+"Pult" lists every piece of the section folders a member can see, without folders, and
+shows each piece on one page: its PDFs to read and its recordings to play.
+
+Nextcloud admins choose the section folders and who may read the page.
+]]></description>
+	<version>1.0.0</version>
+	<licence>agpl</licence>
+	<author>X-Pult contributors</author>
+	<namespace>XPult</namespace>
+	<category>multimedia</category>
+	<bugs>https://github.com/adminde/x-pult/issues</bugs>
+	<dependencies>
+		<php min-version="8.2"/>
+		<nextcloud min-version="35"/>
+	</dependencies>
+	<settings>
+		<admin>OCA\XPult\Settings\AdminSettings</admin>
+		<admin-section>OCA\XPult\Settings\AdminSection</admin-section>
+	</settings>
+</info>

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 X-Pult contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Install once per clone: pre-commit install
+# Runs on commit (file checks) and on push (the whole gate, tools/gates/check.py).
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+# No bot rewrites legal texts
+exclude: '(^|/)(LICENSE|COPYING)(\.[^/]*)?$'
+
+repos:
+  - repo: local
+    hooks:
+      - id: forbidden-files
+        name: no leftovers of merges and patches
+        entry: "leftovers of a merge or patch, remove them"
+        language: fail
+        files: '\.(rej|orig)$'
+      # ADR 0003: sheets, recordings and scores of the band never enter the repository.
+      # The seed script writes its own files at run time.
+      - id: no-band-data
+        name: no sheets, recordings or scores
+        entry: "sheets, recordings and scores must not be committed (ADR 0003)"
+        language: fail
+        files: '\.(pdf|mp3|mp4|mov|mid|midi|musicxml|mxl|dorico|mscz)$'
+      # ADR 0003: local configuration and passwords stay on the machine
+      - id: no-local-settings
+        name: no .env files
+        entry: ".env files must not be committed, use dev/.env.example (ADR 0003)"
+        language: fail
+        files: '(^|/)\.env$'
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1000]
+      - id: check-executables-have-shebangs
+
+  - repo: local
+    hooks:
+      - id: gate
+        name: gate (tools/gates/check.py)
+        entry: python tools/gates/check.py
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

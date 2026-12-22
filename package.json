@@ -1,0 +1,40 @@
+{
+    "name": "pult",
+    "version": "1.0.0",
+    "description": "X-Pult",
+    "license": "AGPL-3.0-or-later",
+    "scripts": {
+        "build": "vite --mode production build",
+        "dev": "vite --mode development build",
+        "watch": "vite --mode development build --watch",
+        "playwright": "playwright test",
+        "playwright:ui": "playwright test --ui",
+        "playwright:install": "playwright install chromium"
+    },
+    "devDependencies": {
+        "@nextcloud/browserslist-config": "^3.1.2",
+        "@nextcloud/vite-config": "^2.5.4",
+        "@playwright/test": "^1.62.1",
+        "typescript": "^5.9.3",
+        "vite": "^7.3.7"
+    },
+    "type": "module",
+    "dependencies": {
+        "@nextcloud/auth": "^2.6.0",
+        "@nextcloud/axios": "^2.6.0",
+        "@nextcloud/dialogs": "^8.0.0",
+        "@nextcloud/initial-state": "^3.0.0",
+        "@nextcloud/l10n": "^3.4.1",
+        "@nextcloud/router": "^3.1.0",
+        "@nextcloud/vue": "^9.9.0",
+        "pdfjs-dist": "^6.5.438",
+        "vue": "^3.5.41",
+        "vue-material-design-icons": "^5.4.0"
+    },
+    "engines": {
+        "node": ">=20.19"
+    },
+    "browserslist": [
+        "extends @nextcloud/browserslist-config"
+    ]
+}

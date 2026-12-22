@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 X-Pult contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: CI
+
+# Runs the same gate as every push from a developer machine. The CI has no local Nextcloud,
+# so the stages integration and browser report "not checked" here and run only locally.
+# Node and Docker come with the runner image; the PHP tools run in the composer:2 container.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit|${{ runner.os }}|${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Install pre-commit
+        run: python -m pip install pre-commit
+      - name: Gate
+        run: python tools/gates/check.py
+
+  # ADR 0005 declares no max-version, so nothing stops the app on the next major version.
+  # This job checks lib/ and the unit tests against the interfaces of the version in
+  # development, so a break shows up before the band's instance upgrades.
+  next-nextcloud:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Take the interfaces of the next Nextcloud version
+        run: >
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/app" -w /app composer:2
+          composer require --dev --no-interaction --no-progress -W "nextcloud/ocp:dev-master"
+      - name: Static analysis
+        run: python tools/gates/check.py --only static
+      - name: Unit tests
+        run: python tools/gates/check.py --only unit

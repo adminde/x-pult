@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 X-Pult contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\XPult\Service;
+
+use OCP\Files\File;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
+
+/**
+ * The sections a user can see and the pieces in them.
+ *
+ * Everything is read through the user's own file tree: a section appears only when its
+ * folder is shared with the user, and every path is the user's own, so a share the user
+ * renamed or moved still opens.
+ */
+class Catalog {
+	private const KIND_ORDER = ['pdf' => 0, 'audio' => 1, 'video' => 2, 'midi' => 3];
+
+	public function __construct(
+		private IRootFolder $rootFolder,
+		private Settings $settings,
+	) {
+	}
+
+	/**
+	 * @return list<array{id: int, name: string}> in the order of the settings
+	 */
+	public function sections(string $userId): array {
+		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$sections = [];
+		foreach ($this->settings->sections() as $section) {
+			if ($userFolder->getFirstNodeById($section['fileId']) instanceof Folder) {
+				$sections[] = ['id' => $section['fileId'], 'name' => $section['name']];
+			}
+		}
+		return $sections;
+	}
+
+	/**
+	 * Returns null when the section is not one of the settings or the user cannot see its
+	 * folder. Paths are relative to the user's folder and start with "/".
+	 *
+	 * @return list<array{name: string, files: list<array{fileId: int, name: string, label: string, kind: string, path: string}>}>|null
+	 */
+	public function pieces(string $userId, int $sectionId): ?array {
+		if (!in_array($sectionId, array_column($this->settings->sections(), 'fileId'), true)) {
+			return null;
+		}
+		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$section = $userFolder->getFirstNodeById($sectionId);
+		if (!$section instanceof Folder) {
+			return null;
+		}
+
+		/** @var list<array{file: File, kind: string, folders: list<string>}> $found */
+		$found = [];
+		$this->walk($section, [], $found);
+
+		// The names of the pieces come from the file names. A piece written in different
+		// cases is one piece, shown with the first spelling in byte order.
+		$names = [];
+		foreach ($found as $entry) {
+			$name = PieceNames::pieceOf($entry['file']->getName());
+			$key = mb_strtolower($name);
+			if (!isset($names[$key]) || strcmp($name, $names[$key]) < 0) {
+				$names[$key] = $name;
+			}
+		}
+
+		$pieces = [];
+		foreach ($found as $entry) {
+			// The files lie below the user's folder, so the path is never null in practice.
+			$path = $userFolder->getRelativePath($entry['file']->getPath());
+			if ($path === null) {
+				continue;
+			}
+			$fileName = $entry['file']->getName();
+			$key = mb_strtolower(PieceNames::pieceOf($fileName));
+			$label = PieceNames::labelOf($fileName);
+			// A file inside a folder named after a piece belongs to that piece, so a folder
+			// "March" with "Toms.mp4" counts as March, Toms. The nearest such folder wins.
+			foreach (array_reverse($entry['folders']) as $folder) {
+				$folderKey = mb_strtolower($folder);
+				if ($folderKey !== $key && isset($names[$folderKey])) {
+					$key = $folderKey;
+					$label = pathinfo($fileName, PATHINFO_FILENAME);
+					break;
+				}
+			}
+			$pieces[$key][] = [
+				'fileId' => $entry['file']->getId(),
+				'name' => $fileName,
+				'label' => $label,
+				'kind' => $entry['kind'],
+				'path' => $path,
+			];
+		}
+
+		$result = [];
+		foreach ($pieces as $key => $files) {
+			usort($files, fn (array $a, array $b) => [self::KIND_ORDER[$a['kind']], self::sortKey($a['label']), $a['name']]
+				<=> [self::KIND_ORDER[$b['kind']], self::sortKey($b['label']), $b['name']]);
+			$result[] = ['name' => $names[$key], 'files' => $files];
+		}
+		usort($result, fn (array $a, array $b) => [self::sortKey($a['name']), $a['name']] <=> [self::sortKey($b['name']), $b['name']]);
+		return $result;
+	}
+
+	/**
+	 * @param list<string> $folders names of the folders between the section and $folder, $folder included
+	 * @param list<array{file: File, kind: string, folders: list<string>}> $found
+	 */
+	private function walk(Folder $folder, array $folders, array &$found): void {
+		foreach ($folder->getDirectoryListing() as $node) {
+			if (str_starts_with($node->getName(), '.')) {
+				continue;
+			}
+			if ($node instanceof Folder) {
+				$this->walk($node, [...$folders, $node->getName()], $found);
+			} elseif ($node instanceof File) {
+				$kind = PieceNames::kindOf($node->getName());
+				if ($kind !== null) {
+					$found[] = ['file' => $node, 'kind' => $kind, 'folders' => $folders];
+				}
+			}
+		}
+	}
+
+	/**
+	 * Sorts the way a member reads a list: without case, and with umlauts and accents next
+	 * to their base letter, so "Ännchen" comes before "March". The intl extension would do
+	 * this too, but it is not available everywhere the tests run.
+	 */
+	private static function sortKey(string $text): string {
+		return strtr(mb_strtolower($text), [
+			'ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss',
+			'à' => 'a', 'á' => 'a', 'â' => 'a', 'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e',
+			'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ó' => 'o', 'ô' => 'o', 'ú' => 'u', 'û' => 'u',
+			'ç' => 'c', 'ñ' => 'n',
+		]);
+	}
+}

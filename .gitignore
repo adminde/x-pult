@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+# SPDX-FileCopyrightText: 2026 X-Pult contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+node_modules/
+test-results/
+playwright-report/
+# Vite build output; the release tarball and the dev instance get it from npm run build.
+js/
+css/
+dist/
+vendor/
+.php-cs-fixer.cache
+composer.lock
+build/
+dev/.env
+.venv/

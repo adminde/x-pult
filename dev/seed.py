@@ -1,0 +1,333 @@
+# SPDX-FileCopyrightText: 2026 X-Pult contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Fill the local instance with invented users, section folders and files.
+
+Every name here is invented (ADR 0003). The script only adds what is missing, so running
+it again changes nothing. It needs the instance of dev/compose.yaml up and installed and
+reads its passwords from dev/.env.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+DEV = Path(__file__).resolve().parent
+BASE_URL = "http://localhost:8080"
+
+USERS = ["member1", "member2", "member3", "conductor"]
+GROUPS = {
+    "members": ["member1", "member2", "conductor"],
+    "trumpet-1": ["member1", "member3"],
+    "percussion": ["member2"],
+    "conductors": ["conductor"],
+}
+# Section folder, group it is shared with (None: nobody), files by subfolder.
+SECTIONS = {
+    "Trumpet 1": (
+        "trumpet-1",
+        {
+            "Sheets": [
+                "March - Trumpet 1.pdf",
+                "March - Trumpet 1 (Bb).pdf",
+                "Ännchen & Co #2 - Trumpet 1.pdf",
+                "Warm-up.pdf",
+            ],
+            "Audio": [
+                "March - Trumpet 1.mp3",
+                "March - Full band.mp3",
+                "March - Trumpet 1 (slow).mp3",
+                "March - Trumpet 1.mid",
+            ],
+            "Video": [],
+            "": ["notes.txt", ".hidden.pdf"],
+        },
+    ),
+    "Percussion": (
+        "percussion",
+        {
+            "Sheets": ["March - Toms.pdf", "Polka_Hi-Hat.pdf"],
+            "Audio": ["March - Full band.mp3"],
+            "Video": ["March - Toms.mp4"],
+        },
+    ),
+    "Conductor": (
+        "conductors",
+        {
+            "Sheets": ["March - Score.pdf", "Overture - Score.pdf"],
+            "Audio": ["March - Full band.mp3", "Overture - Full band.mp3"],
+            "Video": [],
+        },
+    ),
+    # A section without pieces, which only the admin sees.
+    "Flutes": (None, {"Sheets": [], "Audio": [], "Video": []}),
+}
+# The app settings the browser tests expect: members read, every section above is one.
+READ_GROUPS = ["members"]
+# PDFs with more than one page, for the views that show two pages side by side.
+PDF_PAGES = {"Overture - Score.pdf": 3}
+# PDFs that are a scanned image instead of text, like sheets a band scans from paper.
+SCANNED_PDFS = {"Polka_Hi-Hat.pdf"}
+# Nextcloud puts this video into every new account, so the seed needs no video of its own.
+SAMPLE_VIDEO = "Nextcloud intro.mp4"
+# A member may rename a share they received; the app has to follow the member's own path.
+RENAMED_SHARES = {"member2": ("Percussion", "My drums")}
+
+
+def read_env() -> dict[str, str]:
+    path = DEV / ".env"
+    if not path.is_file():
+        sys.exit("dev/.env is missing: copy dev/.env.example and fill it in")
+    env = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            env[key.strip()] = value.strip()
+    return env
+
+
+def occ(*args: str, env: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess:
+    command = ["docker", "compose", "-f", str(DEV / "compose.yaml"), "exec", "-T", "-u", "www-data"]
+    for key, value in (env or {}).items():
+        command += ["-e", f"{key}={value}"]
+    command += ["nextcloud", "php", "occ", *args]
+    return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=check)
+
+
+class Client:
+    def __init__(self, user: str, password: str) -> None:
+        self.user = user
+        token = base64.b64encode(f"{user}:{password}".encode()).decode()
+        self.headers = {"Authorization": f"Basic {token}", "OCS-APIRequest": "true"}
+
+    def request(self, method: str, url: str, data: bytes | None = None, headers: dict | None = None) -> tuple[int, bytes]:
+        req = urllib.request.Request(BASE_URL + url, data=data, method=method, headers={**self.headers, **(headers or {})})
+        try:
+            with urllib.request.urlopen(req) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
+
+    def dav_url(self, path: str) -> str:
+        quoted = "/".join(urllib.parse.quote(part) for part in path.strip("/").split("/"))
+        return f"/remote.php/dav/files/{urllib.parse.quote(self.user)}/{quoted}"
+
+    def exists(self, path: str) -> bool:
+        status, _ = self.request("PROPFIND", self.dav_url(path), headers={"Depth": "0"})
+        return status == 207
+
+    def file_id(self, path: str) -> int:
+        body = b'<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:fileid/></d:prop></d:propfind>'
+        status, response = self.request("PROPFIND", self.dav_url(path), data=body, headers={"Depth": "0"})
+        match = re.search(rb"<oc:fileid>(\d+)</oc:fileid>", response)
+        if status != 207 or match is None:
+            sys.exit(f"no file id for {path}: {status}")
+        return int(match.group(1))
+
+    def mkdir(self, path: str) -> bool:
+        if self.exists(path):
+            return False
+        status, body = self.request("MKCOL", self.dav_url(path))
+        if status != 201:
+            sys.exit(f"MKCOL {path} failed with {status}: {body[:200]!r}")
+        return True
+
+    def upload(self, path: str, content: bytes) -> bool:
+        if self.exists(path):
+            return False
+        status, body = self.request("PUT", self.dav_url(path), data=content)
+        if status not in (201, 204):
+            sys.exit(f"PUT {path} failed with {status}: {body[:200]!r}")
+        return True
+
+    def copy(self, source: str, target: str) -> bool:
+        if self.exists(target) or not self.exists(source):
+            return False
+        status, body = self.request("COPY", self.dav_url(source), headers={"Destination": BASE_URL + self.dav_url(target)})
+        if status not in (201, 204):
+            sys.exit(f"COPY {source} failed with {status}: {body[:200]!r}")
+        return True
+
+    def move(self, source: str, target: str) -> bool:
+        if self.exists(target) or not self.exists(source):
+            return False
+        status, body = self.request("MOVE", self.dav_url(source), headers={"Destination": BASE_URL + self.dav_url(target)})
+        if status not in (201, 204):
+            sys.exit(f"MOVE {source} failed with {status}: {body[:200]!r}")
+        return True
+
+    def share_with_group(self, path: str, group: str) -> bool:
+        query = urllib.parse.urlencode({"path": path, "format": "json"})
+        status, body = self.request("GET", f"/ocs/v2.php/apps/files_sharing/api/v1/shares?{query}")
+        if status == 200 and any(s["share_with"] == group for s in json.loads(body)["ocs"]["data"]):
+            return False
+        data = urllib.parse.urlencode({"path": path, "shareType": 1, "shareWith": group, "permissions": 1}).encode()
+        status, body = self.request(
+            "POST",
+            "/ocs/v2.php/apps/files_sharing/api/v1/shares?format=json",
+            data=data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        if status != 200:
+            sys.exit(f"sharing {path} with {group} failed with {status}: {body[:300]!r}")
+        return True
+
+
+def set_app_config(key: str, value: list) -> bool:
+    current = occ("config:app:get", "pult", key, "--output=json", check=False)
+    if current.returncode == 0:
+        stored = json.loads(current.stdout or "null")
+        # occ prints an array value as a JSON string that holds the JSON of the array.
+        if (json.loads(stored) if isinstance(stored, str) else stored) == value:
+            return False
+    occ("config:app:set", "pult", key, "--type=array", f"--value={json.dumps(value)}")
+    return True
+
+
+def pdf(text: str, pages: int = 1) -> bytes:
+    """An A4 PDF whose pages show the file name and their number, so a test can see which
+    file and which page opened."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    # Objects 1 and 2 are the catalog and the page tree, 3 the font, then a page and its
+    # content stream for every page.
+    page_ids = [4 + 2 * index for index in range(pages)]
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % i for i in page_ids), pages),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ]
+    for number, page_id in enumerate(page_ids, start=1):
+        stream = f"BT /F1 24 Tf 72 760 Td ({escaped} - page {number}) Tj ET".encode("cp1252")
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>"
+            % (page_id + 1)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
+    return pdf_from_objects(objects)
+
+
+def pdf_from_objects(objects: list[bytes]) -> bytes:
+    """A PDF file of the given objects, numbered from 1, the first being the catalog."""
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    for offset in offsets:
+        out += b"%010d 00000 n \n" % offset
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+def scanned_pdf() -> bytes:
+    """An A4 PDF whose only content is a black and white image, compressed as CCITT Group 4
+    like the output of a scanner, and showing a broad black stripe down the middle."""
+    # 8 x 8 pixels, every row white 2, black 4, white 2. The first row is coded against an
+    # all white line in horizontal mode (001, white run 2: 0111, black run 4: 011), then the
+    # end of the line in vertical mode (1). Every further row equals the one above, which is
+    # three vertical codes (111). The end of block is two end of line codes.
+    bits = "001" + "0111" + "011" + "1" + "111" * 7 + "000000000001" * 2
+    bits += "0" * (-len(bits) % 8)
+    data = bytes(int(bits[i : i + 8], 2) for i in range(0, len(bits), 8))
+    image = (
+        b"<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray"
+        b" /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 8 /Rows 8 >>"
+        b" /Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
+    )
+    stream = b"q 595 0 0 842 0 0 cm /Im1 Do Q"
+    return pdf_from_objects([
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R"
+        b" /Resources << /XObject << /Im1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        image,
+    ])
+
+
+def mp3(seconds: int = 3) -> bytes:
+    """Silent MPEG-1 Layer III, 128 kbit/s, 44.1 kHz: a header and zeroed side information
+    decode to silence, and each frame lasts 1152 samples."""
+    frame = b"\xff\xfb\x90\x00" + bytes(417 - 4)
+    return frame * (seconds * 44100 // 1152 + 1)
+
+
+def content(name: str, env: dict[str, str]) -> bytes | None:
+    suffix = name.rsplit(".", 1)[-1].lower()
+    if suffix == "pdf":
+        return scanned_pdf() if name in SCANNED_PDFS else pdf(name, PDF_PAGES.get(name, 1))
+    if suffix == "mp3":
+        return mp3()
+    if suffix == "mp4":
+        # None means: copy the sample video of the instance instead.
+        video = env.get("SEED_VIDEO_PATH", "")
+        return Path(video).read_bytes() if video else None
+    return f"{name}\n".encode()
+
+
+def main() -> int:
+    # The Windows console may not encode the umlauts of the seeded names.
+    sys.stdout.reconfigure(errors="replace")
+    env = read_env()
+    changes = []
+
+    existing_users = json.loads(occ("user:list", "--output=json").stdout)
+    for user in USERS:
+        if user not in existing_users:
+            occ("user:add", "--password-from-env", user, env={"OC_PASS": env["MEMBER_PASSWORD"]})
+            changes.append(f"user {user}")
+
+    existing_groups = json.loads(occ("group:list", "--output=json").stdout)
+    for group, members in GROUPS.items():
+        if group not in existing_groups:
+            occ("group:add", group)
+            changes.append(f"group {group}")
+        for user in members:
+            if user not in existing_groups.get(group, []):
+                occ("group:adduser", group, user)
+                changes.append(f"{user} in {group}")
+
+    admin = Client("admin", env["ADMIN_PASSWORD"])
+    if admin.mkdir("Sections"):
+        changes.append("Sections")
+    for section, (group, folders) in SECTIONS.items():
+        root = f"Sections/{section}"
+        if admin.mkdir(root):
+            changes.append(root)
+        for folder, files in folders.items():
+            folder_path = f"{root}/{folder}" if folder else root
+            if folder and admin.mkdir(folder_path):
+                changes.append(folder_path)
+            for name in files:
+                path = f"{folder_path}/{name}"
+                data = content(name, env)
+                added = admin.copy(SAMPLE_VIDEO, path) if data is None else admin.upload(path, data)
+                if added:
+                    changes.append(path)
+        if group and admin.share_with_group(f"/{root}", group):
+            changes.append(f"share {root} with {group}")
+
+    for user, (source, target) in RENAMED_SHARES.items():
+        if Client(user, env["MEMBER_PASSWORD"]).move(source, target):
+            changes.append(f"{user} renamed {source} to {target}")
+
+    sections = [{"fileId": admin.file_id(f"Sections/{name}"), "name": name} for name in SECTIONS]
+    if set_app_config("read_groups", READ_GROUPS) | set_app_config("read_users", []) | set_app_config("sections", sections):
+        changes.append("app settings")
+
+    print("\n".join(f"added {change}" for change in changes) if changes else "nothing to do")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
