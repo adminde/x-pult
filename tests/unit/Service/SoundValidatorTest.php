@@ -128,4 +128,10 @@ class SoundValidatorTest extends TestCase {
 		$this->expectException(InvalidSettings::class);
 		$this->validator->validate(['partSounds' => [['part' => ' ', 'program' => 28]]]);
 	}
+
+	public function testRefusesTheSoundNamedParts(): void {
+		// X-Satz keeps the sounds of single parts under sounds.parts.
+		$this->expectException(InvalidSettings::class);
+		$this->validator->validate(['sounds' => [['sound' => 'parts.trumpet', 'soundfont' => 'SF']]]);
+	}
 }

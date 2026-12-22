@@ -147,6 +147,10 @@ class SoundValidator {
 		if (preg_match(self::SOUND_ID, $sound) !== 1) {
 			$f->fail('%s is no instrument sound such as brass.trumpet', [$sound]);
 		}
+		// X-Satz keeps the sounds of single parts under sounds.parts.
+		if ($sound === 'parts' || str_starts_with($sound, 'parts.')) {
+			$f->fail('%s is no instrument sound such as brass.trumpet', [$sound]);
+		}
 		return $sound;
 	}
 
