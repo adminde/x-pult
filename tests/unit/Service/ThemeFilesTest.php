@@ -20,6 +20,7 @@ use OCP\IL10N;
 use PHPUnit\Framework\TestCase;
 
 class ThemeFilesTest extends TestCase {
+	private const PNG = "\x89PNG\r\n\x1a\nrest";
 	/** @var array<string, array<string, string>> folder name => file name => content */
 	private array $folders = [];
 	private ThemeFiles $files;
@@ -70,16 +71,16 @@ class ThemeFilesTest extends TestCase {
 	}
 
 	public function testStoresAndReadsTheLogo(): void {
-		$this->files->put(41, 'logo', 'Band logo.PNG', 'png-bytes');
+		$this->files->put(41, 'logo', 'Band logo.PNG', self::PNG);
 
 		$this->assertTrue($this->files->has(41, 'logo'));
 		$this->assertFalse($this->files->has(41, 'cover'));
-		$this->assertSame(['name' => 'logo.png', 'mime' => 'image/png', 'data' => 'png-bytes'], $this->files->get(41, 'logo'));
+		$this->assertSame(['name' => 'logo.png', 'mime' => 'image/png', 'data' => self::PNG], $this->files->get(41, 'logo'));
 	}
 
 	public function testReplacesTheOldLogo(): void {
-		$this->files->put(41, 'logo', 'logo.png', 'old');
-		$this->files->put(41, 'logo', 'logo.svg', '<svg/>');
+		$this->files->put(41, 'logo', 'logo.png', self::PNG);
+		$this->files->put(41, 'logo', 'logo.svg', '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>');
 
 		$this->assertSame(['logo.svg'], array_keys($this->folders['workspace-41']));
 	}
@@ -90,12 +91,12 @@ class ThemeFilesTest extends TestCase {
 	}
 
 	public function testRefusesTooLargeFile(): void {
-		$this->files->put(41, 'logo', 'logo.png', 'old');
+		$this->files->put(41, 'logo', 'logo.png', self::PNG);
 		try {
 			$this->files->put(41, 'logo', 'logo.png', str_repeat('x', ThemeFiles::MAX_BYTES + 1));
 			$this->fail('A file above the limit was stored');
 		} catch (InvalidSettings) {
-			$this->assertSame('old', $this->folders['workspace-41']['logo.png']);
+			$this->assertSame(self::PNG, $this->folders['workspace-41']['logo.png']);
 		}
 	}
 
@@ -107,9 +108,23 @@ class ThemeFilesTest extends TestCase {
 	}
 
 	public function testDeleteAllRemovesTheFolder(): void {
-		$this->files->put(41, 'logo', 'logo.png', 'png');
+		$this->files->put(41, 'logo', 'logo.png', self::PNG);
 		$this->files->deleteAll(41);
 
 		$this->assertArrayNotHasKey('workspace-41', $this->folders);
+	}
+
+	public function testRefusesAFileWhoseContentIsNotItsKind(): void {
+		foreach ([['logo.png', 'plain text'], ['logo.jpg', self::PNG], ['logo.svg', '<html></html>'],
+			['logo.svg', '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg>&x;</svg>']] as [$name, $data]) {
+			try {
+				$this->files->put(41, 'logo', $name, $data);
+				$this->fail($name . ' with wrong content was stored');
+			} catch (InvalidSettings $e) {
+				$this->assertSame('The picture must be a PNG, JPEG or SVG file', $e->getMessage());
+			}
+		}
+		$this->files->put(41, 'cover', 'cover.jpeg', "\xFF\xD8\xFF\xE0rest");
+		$this->assertTrue($this->files->has(41, 'cover'));
 	}
 }

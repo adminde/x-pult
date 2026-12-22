@@ -172,4 +172,18 @@ class WorkspaceControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->index()->getStatus());
 	}
+
+	public function testSaveRefusesTheCurrentFolderAsSectionOrArchive(): void {
+		$this->access->method('canManage')->willReturn(true);
+		$this->access->method('canSee')->willReturn(true);
+		$this->workspaces->method('get')->willReturn(WorkspaceValidator::defaults());
+		$this->workspaces->expects($this->never())->method('save');
+		$document = WorkspaceValidatorTest::exampleDocument();
+		$document['archiveFolder'] = 41;
+
+		$response = $this->controller->update(41, $document);
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame(['message' => 'The current folder cannot be the folder of a section or the archive'], $response->getData());
+	}
 }

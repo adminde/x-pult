@@ -41,9 +41,25 @@ class ThemeFiles {
 		if (strlen($data) > self::MAX_BYTES) {
 			$this->fields->fail('The picture must not be larger than %s MB', [(string)(self::MAX_BYTES / 1024 / 1024)]);
 		}
+		if (!self::looksLike($extension, $data)) {
+			$this->fields->fail('The picture must be a PNG, JPEG or SVG file');
+		}
 		$folder = $this->folder($workspace, true);
 		$this->find($folder, $kind)?->delete();
 		$folder->newFile("$kind.$extension", $data);
+	}
+
+	/**
+	 * Whether the content is of the kind its name says, so that X-Satz does not fail on it
+	 * later. An SVG must not declare a document type: X-Satz draws it in the container, where
+	 * an entity could read a file of the container into the logo.
+	 */
+	private static function looksLike(string $extension, string $data): bool {
+		return match ($extension) {
+			'png' => str_starts_with($data, "\x89PNG\r\n\x1a\n"),
+			'jpg', 'jpeg' => str_starts_with($data, "\xFF\xD8\xFF"),
+			default => preg_match('/<svg[\s>\/]/i', $data) === 1 && stripos($data, '<!DOCTYPE') === false && stripos($data, '<!ENTITY') === false,
+		};
 	}
 
 	/**

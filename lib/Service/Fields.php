@@ -14,8 +14,8 @@ use OCP\IL10N;
 /**
  * Checks of single values as X-Satz's config.py makes them, so that settings saved here never
  * fail there. Every check returns the value cleaned up and throws InvalidSettings naming the
- * field otherwise. An empty value of an optional field comes back as null, because a field
- * left empty means that X-Satz uses its own default.
+ * field otherwise. An empty optional number or folder comes back as null and an empty
+ * optional text as '', because a field left empty means that X-Satz uses its own default.
  */
 class Fields {
 	// The characters X-Satz refuses in texts that become part of file names (UNSAFE in parts.py).

@@ -182,4 +182,14 @@ class AccessTest extends TestCase {
 			'12' => ['seeing' => 0, 'total' => 3],
 		], $this->access->readerCounts([11, 12]));
 	}
+
+	public function testTheTopOfTheOwnFilesIsNoFolderToChoose(): void {
+		$userFolder = $this->createMock(Folder::class);
+		$userFolder->method('getId')->willReturn(7);
+		$userFolder->method('getFirstNodeById')->willReturnCallback(fn (int $id) => $id === 7 ? $userFolder : $this->createMock(Folder::class));
+		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
+
+		$this->assertFalse($this->access->canSee($this->user('manager1'), 7));
+		$this->assertTrue($this->access->canSee($this->user('manager1'), 8));
+	}
 }

@@ -129,6 +129,9 @@ class WorkspaceController extends Controller {
 		} catch (InvalidSettings $e) {
 			return $this->invalid($e->getMessage());
 		}
+		if (in_array($id, [...array_column($document['sections'], 'fileId'), $document['archiveFolder']], true)) {
+			return $this->invalid($this->l->t('The current folder cannot be the folder of a section or the archive'));
+		}
 		$stored = $this->workspaces->get($id);
 		$known = [...array_column($stored['sections'], 'fileId'), $stored['archiveFolder']];
 		foreach ([...array_column($document['sections'], 'fileId'), $document['archiveFolder']] as $folder) {

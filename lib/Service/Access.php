@@ -79,13 +79,16 @@ class Access {
 	 * section or as an archive.
 	 */
 	public function canSee(IUser $user, int $fileId): bool {
-		return $this->rootFolder->getUserFolder($user->getUID())->getFirstNodeById($fileId) instanceof Folder;
+		$userFolder = $this->rootFolder->getUserFolder($user->getUID());
+		// The top of the own files holds everything else, so it is no section, archive or
+		// current folder.
+		return $fileId !== $userFolder->getId() && $userFolder->getFirstNodeById($fileId) instanceof Folder;
 	}
 
 	/**
 	 * How many of the readers see each folder, so that a manager notices a section folder the
-	 * readers it is meant for cannot open. Admins are not counted; they see the pieces only
-	 * when they are readers too.
+	 * readers it is meant for cannot open. Admins and managers are counted only when they are
+	 * readers too, because the members of a section are what the count is for.
 	 *
 	 * @param list<int> $fileIds
 	 * @return array<string, array{seeing: int, total: int}> by file id

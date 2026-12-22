@@ -143,4 +143,24 @@ class WorkspaceValidatorTest extends TestCase {
 		$this->expectException(InvalidSettings::class);
 		$this->validator->validate($document);
 	}
+
+	public function testRefusesFolderNamesThatLeaveTheSection(): void {
+		foreach (['../Elsewhere', '/Sheets', 'Sheets/../..', 'Sheets\\Old'] as $path) {
+			try {
+				$this->validator->validate(['names' => ['pdfPath' => $path]]);
+				$this->fail($path . ' was accepted');
+			} catch (InvalidSettings $e) {
+				$this->assertSame('Folder for PDFs must be a folder name inside the section, such as Sheets or Sheets/2026', $e->getMessage());
+			}
+		}
+		$this->assertSame('Sheets/2026', $this->validator->validate(['names' => ['pdfPath' => 'Sheets/2026']])['names']['pdfPath']);
+	}
+
+	public function testRefusesTheArchiveInASectionFolder(): void {
+		$document = self::exampleDocument();
+		$document['archiveFolder'] = 11;
+
+		$this->expectExceptionMessage('The archive folder must not be the folder of a section');
+		$this->validator->validate($document);
+	}
 }

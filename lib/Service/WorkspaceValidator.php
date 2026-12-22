@@ -60,8 +60,13 @@ class WorkspaceValidator {
 		}
 		$tags = $f->table($document['tags'] ?? null, $f->label('Tags'));
 
+		$archive = $f->folder($document['archiveFolder'] ?? null, $f->label('Archive folder'));
+		if ($archive !== null && in_array($archive, array_column($sections, 'fileId'), true)) {
+			$f->fail('The archive folder must not be the folder of a section');
+		}
+
 		return [
-			'archiveFolder' => $f->folder($document['archiveFolder'] ?? null, $f->label('Archive folder')),
+			'archiveFolder' => $archive,
 			'sections' => $sections,
 			'groups' => $groups,
 			'missing' => $this->missing($document['missing'] ?? null, array_column($sections, 'name')),
@@ -90,10 +95,24 @@ class WorkspaceValidator {
 			$text = $f->optionalText($names[$key] ?? null, $label);
 			return $text === '' ? '' : $f->fileWord($text, $label);
 		};
+		// X-Satz joins these to the folder of every section, so they must stay inside it.
+		$folder = function (string $key, string $label) use ($f, $names): string {
+			$text = rtrim($f->optionalText($names[$key] ?? null, $label), '/');
+			$parts = explode('/', $text);
+			if ($text !== '' && (str_contains($text, '\\') || array_intersect($parts, ['', '.', '..']) !== [])) {
+				$f->fail('%s must be a folder name inside the section, such as Sheets or Sheets/2026', [$label]);
+			}
+			foreach ($parts as $part) {
+				if ($part !== '') {
+					$f->fileWord($part, $label);
+				}
+			}
+			return $text;
+		};
 		return [
-			'pdfPath' => $f->optionalText($names['pdfPath'] ?? null, $f->label('Folder for PDFs')),
-			'audioPath' => $f->optionalText($names['audioPath'] ?? null, $f->label('Folder for audio')),
-			'videoPath' => $f->optionalText($names['videoPath'] ?? null, $f->label('Folder for videos')),
+			'pdfPath' => $folder('pdfPath', $f->label('Folder for PDFs')),
+			'audioPath' => $folder('audioPath', $f->label('Folder for audio')),
+			'videoPath' => $folder('videoPath', $f->label('Folder for videos')),
 			'scoreName' => $word('scoreName', $f->label('Score name')),
 			'bandName' => $word('bandName', $f->label('Band name')),
 		];
