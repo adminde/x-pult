@@ -14,6 +14,7 @@ use OCA\XPult\Service\InvalidSettings;
 use OCA\XPult\Service\SoundFonts;
 use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\Files\SimpleFS\ISimpleFile;
 use OCP\Files\SimpleFS\ISimpleFolder;
 use OCP\IL10N;
@@ -24,6 +25,7 @@ class SoundFontsTest extends TestCase {
 	private const SF2 = "RIFF\x10\x00\x00\x00sfbkLIST";
 	/** @var ?array<string, string> file name => content, null while the folder does not exist */
 	private ?array $folder = null;
+	private bool $full = false;
 	private SoundFonts $soundFonts;
 
 	protected function setUp(): void {
@@ -50,6 +52,11 @@ class SoundFontsTest extends TestCase {
 		$folder->method('getDirectoryListing')->willReturnCallback(fn () => array_map(
 			fn (string $name) => $this->file($name), array_keys($this->folder ?? [])));
 		$folder->method('newFile')->willReturnCallback(function (string $name, $content): ISimpleFile {
+			if ($this->full) {
+				throw new NotPermittedException('quota');
+			}
+			// As Nextcloud does, which refuses to create a file over an existing one.
+			$this->assertArrayNotHasKey($name, $this->folder ?? []);
 			$this->folder[$name] = is_resource($content) ? stream_get_contents($content) : (string)$content;
 			return $this->file($name);
 		});
@@ -63,6 +70,12 @@ class SoundFontsTest extends TestCase {
 		$file->method('getMTime')->willReturn(1766400000);
 		$file->method('delete')->willReturnCallback(function () use ($name): void {
 			unset($this->folder[$name]);
+		});
+		$file->method('putContent')->willReturnCallback(function ($content) use ($name): void {
+			if ($this->full) {
+				throw new NotPermittedException('quota');
+			}
+			$this->folder[$name] = is_resource($content) ? stream_get_contents($content) : (string)$content;
 		});
 		return $file;
 	}
@@ -96,6 +109,28 @@ class SoundFontsTest extends TestCase {
 		$this->soundFonts->add('Brass.sf3', self::stream(self::SF2));
 
 		$this->assertSame(['Brass.sf3'], array_keys($this->folder));
+	}
+
+	public function testANewFileOfTheSameNameReplacesTheContent(): void {
+		$this->soundFonts->add('Brass.sf2', self::stream(self::SF2));
+		$this->soundFonts->add('Brass.sf2', self::stream(self::SF2 . 'new'));
+
+		$this->assertSame(['Brass.sf2' => self::SF2 . 'new'], $this->folder);
+	}
+
+	public function testTheOldSoundFontStaysWhenTheNewOneCannotBeStored(): void {
+		$this->soundFonts->add('Brass.sf2', self::stream(self::SF2));
+		$this->full = true;
+
+		foreach (['Brass.sf3', 'Brass.sf2'] as $name) {
+			try {
+				$this->soundFonts->add($name, self::stream(self::SF2 . 'new'));
+				$this->fail("$name was stored");
+			} catch (InvalidSettings $e) {
+				$this->assertSame('The SoundFont could not be stored', $e->getMessage());
+				$this->assertSame(['Brass.sf2' => self::SF2], $this->folder);
+			}
+		}
 	}
 
 	public function testFindsAndDeletesASoundFontByName(): void {

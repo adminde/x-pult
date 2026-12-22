@@ -11,6 +11,7 @@ namespace OCA\XPult\Service;
 
 use OCP\Files\IAppData;
 use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\Files\SimpleFS\ISimpleFile;
 use OCP\Files\SimpleFS\ISimpleFolder;
 
@@ -79,8 +80,19 @@ class SoundFonts {
 			$this->fields->fail('The SoundFont must be an SF2 or SF3 file');
 		}
 		rewind($stream);
-		$this->file($name)?->delete();
-		$this->folder(true)->newFile("$name.$extension", $stream);
+		// The old file goes only once the new one is stored, so that a failed upload leaves
+		// the sound with the SoundFont it plays.
+		$old = $this->file($name);
+		try {
+			if ($old !== null && $old->getName() === "$name.$extension") {
+				$old->putContent($stream);
+				return;
+			}
+			$this->folder(true)->newFile("$name.$extension", $stream);
+		} catch (NotPermittedException) {
+			$this->fields->fail('The SoundFont could not be stored');
+		}
+		$old?->delete();
 	}
 
 	public function file(string $name): ?ISimpleFile {
