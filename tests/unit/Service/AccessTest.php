@@ -11,6 +11,8 @@ namespace OCA\XPult\Tests\Unit\Service;
 
 use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Settings;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\IGroupManager;
 use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -19,13 +21,15 @@ use PHPUnit\Framework\TestCase;
 class AccessTest extends TestCase {
 	private Settings&MockObject $settings;
 	private IGroupManager&MockObject $groupManager;
+	private IRootFolder&MockObject $rootFolder;
 	private Access $access;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->settings = $this->createMock(Settings::class);
 		$this->groupManager = $this->createMock(IGroupManager::class);
-		$this->access = new Access($this->settings, $this->groupManager);
+		$this->rootFolder = $this->createMock(IRootFolder::class);
+		$this->access = new Access($this->settings, $this->groupManager, $this->rootFolder);
 	}
 
 	private function user(string $uid): IUser {
@@ -83,5 +87,78 @@ class AccessTest extends TestCase {
 		$this->settings->method('readUsers')->willReturn([]);
 
 		$this->assertFalse($this->access->canRead(null));
+	}
+
+	private function noLists(): void {
+		$this->settings->method('readGroups')->willReturn([]);
+		$this->settings->method('readUsers')->willReturn([]);
+		$this->settings->method('manageGroups')->willReturn([]);
+		$this->settings->method('manageUsers')->willReturn([]);
+	}
+
+	public function testManagerMayRead(): void {
+		$this->settings->method('readGroups')->willReturn([]);
+		$this->settings->method('readUsers')->willReturn([]);
+		$this->settings->method('manageGroups')->willReturn([]);
+		$this->settings->method('manageUsers')->willReturn(['manager1']);
+		$this->groupManager->method('isAdmin')->willReturn(false);
+
+		$this->assertTrue($this->access->isManager($this->user('manager1')));
+		$this->assertTrue($this->access->canRead($this->user('manager1')));
+	}
+
+	public function testManagerByGroup(): void {
+		$this->settings->method('manageGroups')->willReturn(['directors']);
+		$this->settings->method('manageUsers')->willReturn([]);
+		$this->groupManager->method('isAdmin')->willReturn(false);
+		$this->groupManager->method('isInGroup')->willReturnMap([['manager1', 'directors', true]]);
+
+		$this->assertTrue($this->access->isManager($this->user('manager1')));
+	}
+
+	public function testReaderIsNoManager(): void {
+		$this->settings->method('readGroups')->willReturn([]);
+		$this->settings->method('readUsers')->willReturn(['member1']);
+		$this->settings->method('manageGroups')->willReturn([]);
+		$this->settings->method('manageUsers')->willReturn([]);
+		$this->groupManager->method('isAdmin')->willReturn(false);
+
+		$this->assertTrue($this->access->canRead($this->user('member1')));
+		$this->assertFalse($this->access->isManager($this->user('member1')));
+	}
+
+	public function testAdminIsManager(): void {
+		$this->noLists();
+		$this->groupManager->method('isAdmin')->with('admin')->willReturn(true);
+
+		$this->assertTrue($this->access->isManager($this->user('admin')));
+	}
+
+	public function testManagerSeesOnlyTheCurrentFoldersInTheirFiles(): void {
+		$this->settings->method('manageUsers')->willReturn(['manager1']);
+		$this->settings->method('manageGroups')->willReturn([]);
+		$this->settings->method('currentFolders')->willReturn([41, 42]);
+		$this->groupManager->method('isAdmin')->willReturn(false);
+		$folder = $this->createMock(Folder::class);
+		$folder->method('getName')->willReturn('Current');
+		$folder->method('getPath')->willReturn('/manager1/files/Band/Current');
+		$userFolder = $this->createMock(Folder::class);
+		$userFolder->method('getFirstNodeById')->willReturnMap([[41, $folder], [42, null]]);
+		$userFolder->method('getRelativePath')->willReturn('/Band/Current');
+		$this->rootFolder->method('getUserFolder')->with('manager1')->willReturn($userFolder);
+
+		$user = $this->user('manager1');
+		$this->assertSame([['fileId' => 41, 'name' => 'Current', 'path' => '/Band/Current']], $this->access->workspacesOf($user));
+		$this->assertTrue($this->access->canManage($user, 41));
+		$this->assertFalse($this->access->canManage($user, 42));
+	}
+
+	public function testReaderManagesNothing(): void {
+		$this->noLists();
+		$this->settings->method('currentFolders')->willReturn([41]);
+		$this->groupManager->method('isAdmin')->willReturn(false);
+		$this->rootFolder->expects($this->never())->method('getUserFolder');
+
+		$this->assertSame([], $this->access->workspacesOf($this->user('member1')));
 	}
 }
