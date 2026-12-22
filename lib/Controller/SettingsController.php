@@ -11,7 +11,12 @@ declare(strict_types=1);
 namespace OCA\XPult\Controller;
 
 use OCA\XPult\AppInfo\Application;
+use OCA\XPult\Service\Access;
+use OCA\XPult\Service\InvalidSettings;
 use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\SoundValidator;
+use OCA\XPult\Service\ThemeFiles;
+use OCA\XPult\Service\Workspaces;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -20,16 +25,22 @@ use OCP\IGroupManager;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
+use OCP\IUserSession;
 
 /**
- * Saves the admin settings. Deliberately without #[NoAdminRequired]: the deny-by-default
- * model of the app framework makes this route admin-only. The form gets the current values
- * as initial state from AdminSettings::getForm(), so there is no GET route.
+ * Saves the settings of the instance. Deliberately without #[NoAdminRequired]: the
+ * deny-by-default model of the app framework makes this route admin-only. The form gets the
+ * current values as initial state from AdminSettings::getForm(), so there is no GET route.
  */
 class SettingsController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private Settings $settings,
+		private Workspaces $workspaces,
+		private ThemeFiles $themeFiles,
+		private SoundValidator $soundValidator,
+		private Access $access,
+		private IUserSession $userSession,
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
 		private IL10N $l,
@@ -40,37 +51,77 @@ class SettingsController extends Controller {
 	/**
 	 * @param list<mixed> $readGroups
 	 * @param list<mixed> $readUsers
-	 * @param list<mixed> $sections
+	 * @param list<mixed> $manageGroups
+	 * @param list<mixed> $manageUsers
+	 * @param list<mixed> $currentFolders
 	 */
 	#[FrontpageRoute(verb: 'PUT', url: '/api/settings')]
-	public function update(array $readGroups = [], array $readUsers = [], array $sections = []): JSONResponse {
-		$groups = [];
-		foreach ($readGroups as $group) {
-			if (!is_string($group) || !$this->groupManager->groupExists($group)) {
-				return $this->invalid($this->l->t('Unknown group: %s', [(string)$group]));
-			}
-			$groups[] = $group;
+	public function update(array $readGroups = [], array $readUsers = [], array $manageGroups = [], array $manageUsers = [],
+		array $currentFolders = [], mixed $sound = null): JSONResponse {
+		try {
+			$readGroups = $this->groups($readGroups);
+			$manageGroups = $this->groups($manageGroups);
+			$readUsers = $this->users($readUsers);
+			$manageUsers = $this->users($manageUsers);
+			$folders = $this->folders($currentFolders);
+			$sound = $this->soundValidator->validate($sound);
+		} catch (InvalidSettings $e) {
+			return new JSONResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
-		$users = [];
-		foreach ($readUsers as $user) {
-			if (!is_string($user) || !$this->userManager->userExists($user)) {
-				return $this->invalid($this->l->t('Unknown person: %s', [(string)$user]));
-			}
-			$users[] = $user;
+		$before = $this->settings->currentFolders();
+		$this->settings->saveInstance($readGroups, $readUsers, $manageGroups, $manageUsers, $folders, $sound);
+		$this->workspaces->sync($before, $folders);
+		foreach (array_diff($before, $folders) as $removed) {
+			$this->themeFiles->deleteAll($removed);
 		}
-		$folders = [];
-		foreach ($sections as $section) {
-			if (!is_array($section) || !is_int($section['fileId'] ?? null) || $section['fileId'] <= 0
-				|| !is_string($section['name'] ?? null) || trim($section['name']) === '') {
-				return $this->invalid($this->l->t('Every section needs a folder and a name'));
-			}
-			$folders[] = ['fileId' => $section['fileId'], 'name' => trim($section['name'])];
-		}
-		$this->settings->save(array_values(array_unique($groups)), array_values(array_unique($users)), $folders);
 		return new JSONResponse(['status' => 'ok']);
 	}
 
-	private function invalid(string $message): JSONResponse {
-		return new JSONResponse(['message' => $message], Http::STATUS_BAD_REQUEST);
+	/**
+	 * @param list<mixed> $groups
+	 * @return list<string>
+	 */
+	private function groups(array $groups): array {
+		foreach ($groups as $group) {
+			if (!is_string($group) || !$this->groupManager->groupExists($group)) {
+				throw new InvalidSettings($this->l->t('Unknown group: %s', [is_scalar($group) ? (string)$group : '']));
+			}
+		}
+		/** @var list<string> $groups */
+		return array_values(array_unique($groups));
+	}
+
+	/**
+	 * @param list<mixed> $users
+	 * @return list<string>
+	 */
+	private function users(array $users): array {
+		foreach ($users as $user) {
+			if (!is_string($user) || !$this->userManager->userExists($user)) {
+				throw new InvalidSettings($this->l->t('Unknown person: %s', [is_scalar($user) ? (string)$user : '']));
+			}
+		}
+		/** @var list<string> $users */
+		return array_values(array_unique($users));
+	}
+
+	/**
+	 * The current folders. A new one must be in the admin's own files, as the folder picker
+	 * offers them; one that is a current folder already stays even when the admin no longer
+	 * sees it, because its managers may still.
+	 *
+	 * @param list<mixed> $folders
+	 * @return list<int>
+	 */
+	private function folders(array $folders): array {
+		$admin = $this->userSession->getUser();
+		$known = $this->settings->currentFolders();
+		foreach ($folders as $folder) {
+			if (!is_int($folder) || (!in_array($folder, $known, true) && ($admin === null || !$this->access->canSee($admin, $folder)))) {
+				throw new InvalidSettings($this->l->t('A current folder was not found'));
+			}
+		}
+		/** @var list<int> $folders */
+		return array_values(array_unique($folders));
 	}
 }

@@ -11,11 +11,13 @@ declare(strict_types=1);
 namespace OCA\XPult\Settings;
 
 use OCA\XPult\AppInfo\Application;
+use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\Settings;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IGroupManager;
 use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Settings\ISettings;
 use OCP\Util;
 
@@ -26,27 +28,38 @@ use OCP\Util;
 class AdminSettings implements ISettings {
 	public function __construct(
 		private Settings $settings,
+		private Catalog $catalog,
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
+		private IUserSession $userSession,
 		private IInitialState $initialState,
 	) {
 	}
 
 	public function getForm(): TemplateResponse {
-		$readGroups = $this->settings->readGroups();
-		$readUsers = $this->settings->readUsers();
+		$admin = $this->userSession->getUser()?->getUID();
+		$folders = [];
+		foreach ($this->settings->currentFolders() as $fileId) {
+			// A current folder the admin no longer sees stays, its managers may still see it.
+			$folder = $admin === null ? null : $this->catalog->folderOf($admin, $fileId);
+			$folders[] = ['fileId' => $fileId, 'name' => $folder['name'] ?? null, 'path' => $folder['path'] ?? null];
+		}
 		$this->initialState->provideInitialState('settings', [
-			'readGroups' => $readGroups,
-			'readUsers' => $readUsers,
-			'sections' => $this->settings->sections(),
+			'readGroups' => $this->settings->readGroups(),
+			'readUsers' => $this->settings->readUsers(),
+			'manageGroups' => $this->settings->manageGroups(),
+			'manageUsers' => $this->settings->manageUsers(),
+			'currentFolders' => $folders,
+			'sound' => $this->settings->sound(),
+			'legacySections' => count($this->settings->legacySections()),
 		]);
 		// The settings hold ids only; the form shows the names people know.
 		$groups = [];
-		foreach ($readGroups as $gid) {
+		foreach ([...$this->settings->readGroups(), ...$this->settings->manageGroups()] as $gid) {
 			$groups[$gid] = $this->groupManager->get($gid)?->getDisplayName() ?? $gid;
 		}
 		$users = [];
-		foreach ($readUsers as $uid) {
+		foreach ([...$this->settings->readUsers(), ...$this->settings->manageUsers()] as $uid) {
 			$users[$uid] = $this->userManager->getDisplayName($uid) ?? $uid;
 		}
 		$this->initialState->provideInitialState('labels', ['groups' => (object)$groups, 'users' => (object)$users]);

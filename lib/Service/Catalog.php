@@ -114,6 +114,68 @@ class Catalog {
 	}
 
 	/**
+	 * The folder as the user sees it, or null when it is not in the user's files.
+	 *
+	 * @return ?array{name: string, path: string}
+	 */
+	public function folderOf(string $userId, int $fileId): ?array {
+		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$folder = $userFolder->getFirstNodeById($fileId);
+		if (!$folder instanceof Folder) {
+			return null;
+		}
+		$path = $userFolder->getRelativePath($folder->getPath());
+		return $path === null ? null : ['name' => $folder->getName(), 'path' => $path];
+	}
+
+	/**
+	 * The names of the folders directly inside the folder, which are the pieces of a current
+	 * folder, sorted as a member reads them.
+	 *
+	 * @return list<string>
+	 */
+	public function subfolders(string $userId, int $fileId): array {
+		$folder = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
+		if (!$folder instanceof Folder) {
+			return [];
+		}
+		$names = [];
+		foreach ($folder->getDirectoryListing() as $node) {
+			if ($node instanceof Folder && !str_starts_with($node->getName(), '.')) {
+				$names[] = $node->getName();
+			}
+		}
+		usort($names, fn (string $a, string $b) => [self::sortKey($a), $a] <=> [self::sortKey($b), $b]);
+		return $names;
+	}
+
+	/**
+	 * The names of the parts in the file names below the folder, as suggestions for the parts
+	 * of a section. A variant such as "Trumpet 1 (slow)" counts as its part.
+	 *
+	 * @return list<string>
+	 */
+	public function partsBelow(string $userId, int $fileId): array {
+		$folder = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
+		if (!$folder instanceof Folder) {
+			return [];
+		}
+		/** @var list<array{file: File, kind: string, folders: list<string>}> $found */
+		$found = [];
+		$this->walk($folder, [], $found);
+		$parts = [];
+		foreach ($found as $entry) {
+			$part = trim((string)preg_replace('/\s*\([^)]*\)$/', '', PieceNames::labelOf($entry['file']->getName())));
+			if ($part !== '') {
+				$parts[mb_strtolower($part)] ??= $part;
+			}
+		}
+		$parts = array_values($parts);
+		usort($parts, fn (string $a, string $b) => [self::sortKey($a), $a] <=> [self::sortKey($b), $b]);
+		return $parts;
+	}
+
+	/**
 	 * @param list<string> $folders names of the folders between the section and $folder, $folder included
 	 * @param list<array{file: File, kind: string, folders: list<string>}> $found
 	 */

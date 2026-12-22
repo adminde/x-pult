@@ -119,24 +119,6 @@ class Settings {
 	}
 
 	/**
-	 * @return list<array{fileId: int, name: string}>
-	 */
-	public function sections(): array {
-		return $this->legacySections();
-	}
-
-	/**
-	 * @param list<string> $readGroups
-	 * @param list<string> $readUsers
-	 * @param list<array{fileId: int, name: string}> $sections
-	 */
-	public function save(array $readGroups, array $readUsers, array $sections): void {
-		$this->appConfig->setValueArray(Application::APP_ID, self::READ_GROUPS, $readGroups);
-		$this->appConfig->setValueArray(Application::APP_ID, self::READ_USERS, $readUsers);
-		$this->appConfig->setValueArray(Application::APP_ID, self::SECTIONS, $sections);
-	}
-
-	/**
 	 * @return list<string>
 	 */
 	private function texts(string $key): array {
