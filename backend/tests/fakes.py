@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+from urllib.parse import unquote
 
 from nc_py_api import NextcloudException
 
@@ -80,6 +81,21 @@ class Files:
             del self.tree[inner]
 
 
+class Session:
+    """The SoundFonts of Pult, by name, behind the route the container fetches them from."""
+
+    def __init__(self, soundfonts: dict[str, bytes]) -> None:
+        self.soundfonts = soundfonts
+
+    async def download2stream(self, url: str, fp) -> None:
+        prefix = "/ocs/v2.php/apps/pult/api/v1/backend/soundfonts/"
+        assert url.startswith(prefix)
+        with open(fp, "wb") as file:
+            file.write(self.soundfonts[unquote(url[len(prefix) :])])
+
+
 class Nextcloud:
-    def __init__(self, tree: dict[str, bytes | None]) -> None:
+    def __init__(self, tree: dict[str, bytes | None], soundfonts: dict[str, bytes] | None = None) -> None:
         self.files = Files(tree)
+        self.soundfonts = soundfonts or {}
+        self._session = Session(self.soundfonts)

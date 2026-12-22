@@ -12,6 +12,7 @@ namespace OCA\XPult\Tests\Integration\Service;
 use OCA\XPult\Db\Job;
 use OCA\XPult\Db\JobMapper;
 use OCA\XPult\Service\Jobs;
+use OCA\XPult\Service\SoundFonts;
 use OCA\XPult\Service\ThemeFiles;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -81,6 +82,25 @@ class JobsTest extends TestCase {
 
 		$this->assertSame(['logo' => ['name' => 'logo.png', 'data' => base64_encode($this->png)], 'cover' => null],
 			$claimed['pictures'] ?? null);
+	}
+
+	public function testTheUploadedSoundFontsComeWithTheJob(): void {
+		$soundFonts = Server::get(SoundFonts::class);
+		$stream = fopen('php://memory', 'r+');
+		fwrite($stream, "RIFF\x04\x00\x00\x00sfbk");
+		rewind($stream);
+		$soundFonts->add('Integration test font.sf2', $stream);
+		try {
+			$this->jobs->start($this->manager, $this->current, Job::BUILD, $this->piece);
+
+			$claimed = $this->jobs->claim();
+
+			$fonts = array_column($claimed['soundfonts'] ?? [], null, 'name');
+			$this->assertSame(['Integration test font', 'Integration test font.sf2', 12],
+				[$fonts['Integration test font']['name'], $fonts['Integration test font']['file'], $fonts['Integration test font']['size']]);
+		} finally {
+			$soundFonts->delete('Integration test font');
+		}
 	}
 
 	public function testARunCarriesThePreviewItWasConfirmedFrom(): void {

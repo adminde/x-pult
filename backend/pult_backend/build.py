@@ -13,6 +13,7 @@ from xsatz.parts import MAX_PAGES, render_parts
 from xsatz.render import default_style, render
 from xsatz.theme import parse_color, stamp_logo
 
+from . import soundfonts
 from .log import Log
 from .remote import Remote
 
@@ -89,6 +90,7 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
         files += [path for path in (part.output, part.mscz) if path]
     await log.line(f"Set {len(parts.parts)} parts" + (f" and {len(parts.groups)} group scores" if parts.groups else ""))
 
+    await soundfonts.fetch(job, remote, log, soundfonts.FOLDER)
     audio = await asyncio.to_thread(render_audio, local, out, settings.audio, midi=settings.midi, groups=settings.groups)
     if not audio.ok:
         raise BuildFailed(f"MuseScore could not play the piece:\n{audio.log}")

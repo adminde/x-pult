@@ -10,6 +10,7 @@ X-Satz, so its plans work on them as on a local disk.
 from __future__ import annotations
 
 import io
+from urllib.parse import quote
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -18,6 +19,10 @@ from nc_py_api import AsyncNextcloudApp, NextcloudException
 from nc_py_api.files import FsNode
 from xsatz.files import Entry, Listing
 from xsatz.tags import ID3_HEADER, content_key, read_fingerprint, tag_size
+
+
+# The routes of Pult for the container.
+BASE = "/ocs/v2.php/apps/pult/api/v1/backend"
 
 
 def path_of(node: FsNode) -> PurePosixPath:
@@ -107,3 +112,8 @@ class Remote:
 
     async def delete(self, path: PurePosixPath) -> None:
         await self.nc.files.delete(str(path))
+
+    async def soundfont(self, name: str, target: Path) -> None:
+        # The SoundFont comes as the raw file, not as OCS, which nc_py_api downloads only
+        # through its session.
+        await self.nc._session.download2stream(f"{BASE}/soundfonts/{quote(name, safe='')}", target)

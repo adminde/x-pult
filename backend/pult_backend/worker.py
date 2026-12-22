@@ -22,10 +22,9 @@ from .archive import archive, check_all
 from .build import build
 from .distribute import distribute
 from .log import Log
-from .remote import Remote
+from .remote import BASE, Remote
 from .settings import settings_of
 
-BASE = "/ocs/v2.php/apps/pult/api/v1/backend"
 # Pult counts the container as down 30 seconds after its last claim.
 POLL_SECONDS = 3
 # After an error in the conversation with Pult, such as while Nextcloud restarts. Right after a

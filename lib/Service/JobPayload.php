@@ -25,6 +25,7 @@ class JobPayload {
 		private Workspaces $workspaces,
 		private XSatzSettings $xsatzSettings,
 		private ThemeFiles $themeFiles,
+		private SoundFonts $soundFonts,
 		private IL10N $l,
 	) {
 	}
@@ -86,6 +87,8 @@ class JobPayload {
 				'logo' => $this->picture($job->getWorkspace(), 'logo'),
 				'cover' => $this->picture($job->getWorkspace(), 'cover'),
 			],
+			// The container fetches those the sound plays, and again when one changed.
+			'soundfonts' => $this->soundFonts->list(),
 			'preview' => $preview?->resultData(),
 		];
 	}

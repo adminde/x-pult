@@ -7,13 +7,17 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 import { api, asUser, login } from './helpers'
 
 // The tests change the stored settings; the hook puts back the readers and managers of
-// dev/seed.py and no sound, also when a test fails.
+// dev/seed.py and no sound, and deletes the SoundFont they upload, also when a test fails.
 test.describe.configure({ mode: 'serial' })
+
+// The head of an SF2 file, all Pult checks of it.
+const SOUNDFONT = { name: 'Test brass.sf2', mimeType: 'application/octet-stream', buffer: Buffer.from('RIFF\x04\x00\x00\x00sfbk', 'latin1') }
 
 test.afterAll(async ({ browser }, testInfo) => {
 	await asUser(browser, testInfo, 'admin', async (page) => {
 		const seeded = { readGroups: ['members'], readUsers: [], manageGroups: [], manageUsers: ['manager'], sound: null }
 		expect((await api(page, 'PUT', '/apps/pult/api/settings', seeded)).status).toBe(200)
+		expect((await api(page, 'DELETE', '/apps/pult/api/soundfonts/Test%20brass')).status).toBe(200)
 	})
 })
 
@@ -44,6 +48,9 @@ test('admin sets readers, managers and sound, and finds them after a reload', as
 	await choose(page, form, 'Groups and people who may manage', 'conductors', 'conductors (group)')
 	await choose(page, form, 'Groups and people who may manage', 'member3', 'member3 (person)')
 
+	await form.getByLabel('Upload SoundFont').setInputFiles(SOUNDFONT)
+	await expect(form.getByTestId('soundfont-Test brass')).toContainText('Test brass.sf2')
+
 	await form.getByLabel('Softer (dB)').fill('21')
 	await form.getByLabel('Count-in dynamic').selectOption('mf')
 	await form.getByRole('button', { name: 'Add transposition' }).click()
@@ -51,7 +58,7 @@ test('admin sets readers, managers and sound, and finds them after a reload', as
 	await form.getByLabel('Semitones 1').fill('-2')
 	await form.getByRole('button', { name: 'Add sound', exact: true }).click()
 	await form.getByLabel('Instrument sound 1').nth(1).fill('brass.tuba')
-	await form.getByLabel('SoundFont 1').fill('Sonatina')
+	await form.getByLabel('SoundFont 1').fill('Test brass')
 	await form.getByLabel('Program 1').fill('34')
 	await form.getByLabel('Swell 1').fill('0.5')
 
@@ -67,6 +74,25 @@ test('admin sets readers, managers and sound, and finds them after a reload', as
 	await expect(form.getByLabel('Semitones 1')).toHaveValue('-2')
 	await expect(form.getByLabel('Instrument sound 1').nth(1)).toHaveValue('brass.tuba')
 	await expect(form.getByLabel('Swell 1')).toHaveValue('0.5')
+	await expect(form.getByTestId('soundfont-Test brass')).toBeVisible()
+})
+
+test('a SoundFont that a sound plays cannot be deleted, and only uploaded ones can be played', async ({ page }) => {
+	await login(page, 'admin')
+	await page.goto('settings/admin/pult')
+	const form = page.locator('#pult_admin_root')
+
+	await form.getByRole('button', { name: 'Delete the SoundFont Test brass' }).click()
+	await expect(page.getByText('The sound of brass.tuba plays Test brass, choose another SoundFont first', { exact: true })).toBeVisible()
+	await expect(form.getByTestId('soundfont-Test brass')).toBeVisible()
+
+	await form.getByLabel('SoundFont 1').fill('Not uploaded')
+	await form.getByRole('button', { name: 'Save' }).click()
+	await expect(page.getByText('Upload the SoundFont Not uploaded first', { exact: true })).toBeVisible()
+
+	await form.getByLabel('Upload SoundFont').setInputFiles({ name: 'Notes.sf2', mimeType: 'text/plain', buffer: Buffer.from('not a SoundFont') })
+	await expect(page.getByText('The SoundFont must be an SF2 or SF3 file', { exact: true })).toBeVisible()
+	await expect(form.getByTestId('soundfont-Notes')).toHaveCount(0)
 })
 
 test('a swell of 1 is refused with a message', async ({ page }) => {

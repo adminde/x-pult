@@ -32,7 +32,8 @@
 
 		<NcSettingsSection :name="t('pult', 'Sound')"
 			:description="t('pult', 'How X-Satz makes the practice files of every current folder.')">
-			<SoundSettings :sound="sound" :count-in="countIn" />
+			<SoundFontList v-model="soundfonts" />
+			<SoundSettings :sound="sound" :count-in="countIn" :soundfonts="soundfonts" />
 		</NcSettingsSection>
 
 		<div class="pult-admin__save">
@@ -53,6 +54,7 @@ import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcSettingsSection from '@nextcloud/vue/components/NcSettingsSection'
 import PrincipalPicker from './settings/PrincipalPicker.vue'
+import SoundFontList from './settings/SoundFontList.vue'
 import SoundSettings from './settings/SoundSettings.vue'
 
 const settings = loadState('pult', 'settings')
@@ -72,6 +74,7 @@ const sound = reactive({
 	sounds: (stored.sounds ?? []).map((row) => ({ ...row })),
 	partSounds: (stored.partSounds ?? []).map((row) => ({ ...row })),
 })
+const soundfonts = ref(settings.soundfonts)
 const countIn = reactive({ key: stored.countIn?.key ?? null, dynamic: stored.countIn?.dynamic ?? '' })
 const saving = ref(false)
 

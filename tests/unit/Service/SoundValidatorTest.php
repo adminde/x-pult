@@ -11,6 +11,7 @@ namespace OCA\XPult\Tests\Unit\Service;
 
 use OCA\XPult\Service\Fields;
 use OCA\XPult\Service\InvalidSettings;
+use OCA\XPult\Service\SoundFonts;
 use OCA\XPult\Service\SoundValidator;
 use OCP\IL10N;
 use PHPUnit\Framework\TestCase;
@@ -22,7 +23,9 @@ class SoundValidatorTest extends TestCase {
 		parent::setUp();
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnCallback(fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
-		$this->validator = new SoundValidator(new Fields($l10n));
+		$soundFonts = $this->createMock(SoundFonts::class);
+		$soundFonts->method('names')->willReturn(['SF', 'Sonatina_Symphonic_Orchestra']);
+		$this->validator = new SoundValidator(new Fields($l10n), $soundFonts);
 	}
 
 	/**
@@ -144,5 +147,23 @@ class SoundValidatorTest extends TestCase {
 	public function testRejectsAPartSoundWithoutAnyValue(): void {
 		$this->expectExceptionMessage('The sound of Trumpet 3 needs at least one value');
 		$this->validator->validate(['partSounds' => [['part' => 'Trumpet 3']]]);
+	}
+
+	public function testRefusesASoundFontThatIsNotUploaded(): void {
+		$this->expectException(InvalidSettings::class);
+		$this->expectExceptionMessage('Upload the SoundFont Other first');
+		$this->validator->validate(['sounds' => [['sound' => 'brass.trumpet', 'soundfont' => 'Other', 'program' => 27]]]);
+	}
+
+	public function testRefusesASoundFontOfAPartThatIsNotUploaded(): void {
+		$this->expectException(InvalidSettings::class);
+		$this->expectExceptionMessage('Upload the SoundFont sf first');
+		$this->validator->validate(['partSounds' => [['part' => 'Trumpet 3', 'soundfont' => 'sf']]]);
+	}
+
+	public function testTakesTheSoundFontOfMuseScore(): void {
+		$sound = $this->validator->validate(['sounds' => [['sound' => 'brass', 'soundfont' => 'MS Basic']]]);
+
+		$this->assertSame('MS Basic', $sound['sounds'][0]['soundfont']);
 	}
 }

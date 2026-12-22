@@ -10,13 +10,15 @@ from pathlib import Path, PurePosixPath
 
 from xsatz.config import Settings, settings_from_dict
 
+from . import soundfonts
+
 
 def settings_of(job: dict, work: Path) -> Settings:
-    """The settings of ``job``, with the paths of the sections and the pictures added.
+    """The settings of ``job``, with the paths of the sections, the pictures and the SoundFonts.
 
     Pult sends the tables of x-satz.conf without paths: the folders of the sections as the user
     of the job sees them come apart, and the logo and the cover as files, which are written
-    into ``work`` here.
+    into ``work`` here. The SoundFonts lie in MuseScore's folder, where X-Satz shapes them.
     """
     data = copy.deepcopy(job["settings"])
     sections = data.get("distribute", {}).get("sections", {})
@@ -29,6 +31,7 @@ def settings_of(job: dict, work: Path) -> Settings:
     if pictures.get("cover"):
         tags = data.setdefault("audio", {}).setdefault("tags", {})
         tags["cover_path"] = str(_write(work, "cover", pictures["cover"]))
+    data.setdefault("audio", {})["soundfont_path"] = str(soundfonts.FOLDER)
     return settings_from_dict(data)
 
 

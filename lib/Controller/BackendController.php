@@ -12,11 +12,13 @@ namespace OCA\XPult\Controller;
 use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\InvalidJob;
 use OCA\XPult\Service\Jobs;
+use OCA\XPult\Service\SoundFonts;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\ExAppRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\DataResponse;
+use OCP\AppFramework\Http\StreamResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IRequest;
 
@@ -29,6 +31,7 @@ class BackendController extends OCSController {
 	public function __construct(
 		IRequest $request,
 		private Jobs $jobs,
+		private SoundFonts $soundFonts,
 	) {
 		parent::__construct(Application::APP_ID, $request);
 	}
@@ -73,5 +76,26 @@ class BackendController extends OCSController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 		return new DataResponse([]);
+	}
+
+	/**
+	 * A SoundFont as it was uploaded. The file is streamed and not wrapped in OCS, since
+	 * SoundFonts reach hundreds of megabytes.
+	 *
+	 * @return DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>|StreamResponse<Http::STATUS_OK, array<string, mixed>>
+	 */
+	#[ExAppRequired]
+	#[NoCSRFRequired]
+	#[ApiRoute(verb: 'GET', url: '/api/v1/backend/soundfonts/{name}')]
+	public function soundFont(string $name): DataResponse|StreamResponse {
+		$file = $this->soundFonts->file($name);
+		$stream = $file?->read();
+		if ($file === null || !is_resource($stream)) {
+			return new DataResponse(['message' => 'No SoundFont ' . $name], Http::STATUS_NOT_FOUND);
+		}
+		$response = new StreamResponse($stream);
+		$response->addHeader('Content-Type', 'application/octet-stream');
+		$response->addHeader('Content-Length', (string)$file->getSize());
+		return $response;
 	}
 }

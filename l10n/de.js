@@ -167,7 +167,6 @@ OC.L10N.register(
         "Semitones added to the sounding pitch, by instrument sound of the MusicXML, such as brass.trumpet.": "Halbtöne, die zur klingenden Tonhöhe hinzukommen, nach Instrumentenklang der MusicXML, zum Beispiel brass.trumpet.",
         "Add transposition": "Transposition hinzufügen",
         "Sounds": "Klänge",
-        "The SoundFont (file name without extension), bank and program each instrument sound plays with. Swell: samples start at this share of their level. Fade-in: the longest fade-in in seconds.": "SoundFont (Dateiname ohne Endung), Bank und Programm, mit denen jeder Instrumentenklang spielt. Anschwellen: Samples beginnen bei diesem Anteil ihres Pegels. Einblenden: das längste Einblenden in Sekunden.",
         "Instrument sound": "Instrumentenklang",
         "Add sound": "Klang hinzufügen",
         "Sounds of parts": "Klänge einzelner Stimmen",
@@ -320,6 +319,19 @@ OC.L10N.register(
         "running": "läuft",
         "unchanged": "unverändert",
         "waiting": "wartet",
-        "{piece} uploaded": "{piece} hochgeladen"
+        "{piece} uploaded": "{piece} hochgeladen",
+        "%s comes with MuseScore already": "%s ist schon in MuseScore enthalten",
+        "Delete the SoundFont {name}": "SoundFont {name} löschen",
+        "Name of the SoundFont": "Name des SoundFonts",
+        "SoundFont {name} uploaded": "SoundFont {name} hochgeladen",
+        "SoundFonts": "SoundFonts",
+        "The SoundFont could not be deleted": "Der SoundFont konnte nicht gelöscht werden",
+        "The SoundFont could not be uploaded": "Der SoundFont konnte nicht hochgeladen werden",
+        "The SoundFont must be an SF2 or SF3 file": "Der SoundFont muss eine SF2- oder SF3-Datei sein",
+        "The SoundFont, bank and program each instrument sound plays with. Swell: samples start at this share of their level. Fade-in: the longest fade-in in seconds.": "SoundFont, Bank und Programm, mit denen jeder Instrumentenklang spielt. Anschwellen: Samples beginnen bei diesem Anteil ihres Pegels. Einblenden: die längste Einblendzeit in Sekunden.",
+        "The SoundFonts the sounds below may play, as SF2 or SF3 files. MS Basic comes with MuseScore. Swell and fade-in need an SF2 file.": "Die SoundFonts, die die Klänge unten spielen dürfen, als SF2- oder SF3-Dateien. MS Basic ist in MuseScore enthalten. Anschwellen und Einblenden brauchen eine SF2-Datei.",
+        "The sound of %1$s plays %2$s, choose another SoundFont first": "Der Klang von %1$s spielt %2$s, wähle zuerst einen anderen SoundFont",
+        "Upload SoundFont": "SoundFont hochladen",
+        "Upload the SoundFont %s first": "Lade zuerst den SoundFont %s hoch"
     },
 "nplurals=2; plural=(n != 1);");

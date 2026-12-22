@@ -49,7 +49,7 @@
 
 		<h4>{{ t('pult', 'Sounds') }}</h4>
 		<p class="sound-settings__hint">
-			{{ t('pult', 'The SoundFont (file name without extension), bank and program each instrument sound plays with. Swell: samples start at this share of their level. Fade-in: the longest fade-in in seconds.') }}
+			{{ t('pult', 'The SoundFont, bank and program each instrument sound plays with. Swell: samples start at this share of their level. Fade-in: the longest fade-in in seconds.') }}
 		</p>
 		<RowTable :rows="sound.sounds"
 			:columns="[{ key: 'sound', label: t('pult', 'Instrument sound'), placeholder: 'brass.trumpet' }, ...soundColumns]"
@@ -68,29 +68,33 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
 import { t } from '@nextcloud/l10n'
 import RowTable from './RowTable.vue'
 
+// MuseScore's own SoundFont, which needs no upload.
+const MS_BASIC = 'MS Basic'
 const DYNAMICS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff']
 
 // The sound object of the page; countIn is always an object here and becomes null when both
 // of its fields are empty, as the server stores it.
-defineProps({
+const props = defineProps({
 	sound: { type: Object, required: true },
 	countIn: { type: Object, required: true },
+	soundfonts: { type: Array, required: true },
 })
 
 const transposeColumns = [
 	{ key: 'sound', label: t('pult', 'Instrument sound'), placeholder: 'brass.trumpet' },
 	{ key: 'semitones', label: t('pult', 'Semitones'), type: 'number', min: -48, max: 48 },
 ]
-const soundColumns = [
-	{ key: 'soundfont', label: t('pult', 'SoundFont'), width: '18em' },
+const soundColumns = computed(() => [
+	{ key: 'soundfont', label: t('pult', 'SoundFont'), width: '18em', options: [MS_BASIC, ...props.soundfonts.map((font) => font.name)] },
 	{ key: 'bank', label: t('pult', 'Bank'), type: 'number', min: 0, max: 128 },
 	{ key: 'program', label: t('pult', 'Program'), type: 'number', min: 0, max: 127 },
 	{ key: 'swell', label: t('pult', 'Swell'), type: 'number', step: 0.05, min: 0, max: 1 },
 	{ key: 'fadeIn', label: t('pult', 'Fade-in (s)'), type: 'number', step: 0.01, min: 0, max: 10 },
-]
+])
 </script>
 
 <style scoped>
