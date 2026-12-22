@@ -38,3 +38,4 @@ of the record whose decision they support.
 | [0003](0003-public-repository-without-band-data.md) | The public repository holds no band data | Proposed |
 | [0004](0004-php-app-for-the-pages-exapp-for-the-work.md) | A PHP app for the pages, an ExApp for the work | Proposed |
 | [0005](0005-supported-nextcloud-versions.md) | Supported Nextcloud versions | Proposed |
+| [0006](0006-settings-in-two-levels-kept-in-nextcloud.md) | Settings in two levels, kept in Nextcloud | Proposed |
