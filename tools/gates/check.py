@@ -10,6 +10,7 @@ Stages:
   format       php-cs-fixer with Nextcloud's rules, as a dry run.
   static       Psalm on lib/.
   unit         PHPUnit, the unit suite with mocks.
+  backend      pytest of the container in backend/, in its test image without MuseScore.
   build        npm ci and the production build of the frontend.
   integration  PHPUnit inside the local instance of dev/, against the seeded files.
   browser      Playwright against the local instance of dev/.
@@ -117,6 +118,15 @@ def stage_unit() -> int:
     return php_stage("vendor/bin/phpunit", "-c", "tests/phpunit.xml", "--testsuite", "unit")
 
 
+def stage_backend() -> int:
+    if not docker_ready():
+        return ENV
+    backend = ROOT / "backend"
+    if run(["docker", "build", "--target", "test", "-t", "pult-backend-test", str(backend)]) != 0:
+        return RED
+    return GREEN if run(["docker", "run", "--rm", "pult-backend-test"]) == 0 else RED
+
+
 def stage_build() -> int:
     npm = shutil.which("npm")
     if npm is None:
@@ -157,6 +167,7 @@ STAGES: dict[str, Callable[[], int]] = {
     "format": stage_format,
     "static": stage_static,
     "unit": stage_unit,
+    "backend": stage_backend,
     "build": stage_build,
     "integration": stage_integration,
     "browser": stage_browser,

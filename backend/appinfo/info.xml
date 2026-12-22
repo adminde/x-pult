@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!--
+  - SPDX-FileCopyrightText: 2026 X-Pult contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<info xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
+	<id>pult_backend</id>
+	<name>Pult container</name>
+	<summary>Builds, distributes and archives the pieces of Pult</summary>
+	<description>The container of Pult with X-Satz and MuseScore. It works through the jobs managers start in Pult and acts on the files as the manager who started them. Install it next to the app Pult.</description>
+	<version>1.2.0</version>
+	<licence>agpl</licence>
+	<author>X-Pult contributors</author>
+	<namespace>PultBackend</namespace>
+	<category>tools</category>
+	<website>https://github.com/adminde/x-pult</website>
+	<bugs>https://github.com/adminde/x-pult/issues</bugs>
+	<repository type="git">https://github.com/adminde/x-pult.git</repository>
+	<dependencies>
+		<nextcloud min-version="35"/>
+	</dependencies>
+	<external-app>
+		<docker-install>
+			<registry>ghcr.io</registry>
+			<image>adminde/x-pult-backend</image>
+			<image-tag>1.2.0</image-tag>
+		</docker-install>
+	</external-app>
+</info>

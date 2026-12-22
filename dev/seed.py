@@ -214,6 +214,11 @@ def register_daemon(env: dict[str, str]) -> bool:
     images of ghcr.io from the local Docker instead of pulling them.
     """
     changed = False
+    # NEXTCLOUD_TRUSTED_DOMAINS of the compose file counts only when Nextcloud installs itself.
+    trusted = json.loads(occ("config:system:get", "trusted_domains", "--output=json").stdout or "[]")
+    if "nextcloud" not in trusted:
+        occ("config:system:set", "trusted_domains", str(len(trusted)), "--value=nextcloud")
+        changed = True
     # Without any daemon the command answers in plain text even when asked for JSON.
     if not re.search(rf"\b{DAEMON}\b", occ("app_api:daemon:list").stdout):
         occ(
