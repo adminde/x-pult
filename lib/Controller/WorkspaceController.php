@@ -13,6 +13,7 @@ use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\InvalidSettings;
+use OCA\XPult\Service\Jobs;
 use OCA\XPult\Service\Settings;
 use OCA\XPult\Service\ThemeFiles;
 use OCA\XPult\Service\Workspaces;
@@ -46,6 +47,7 @@ class WorkspaceController extends Controller {
 		private WorkspaceValidator $validator,
 		private ThemeFiles $themeFiles,
 		private Catalog $catalog,
+		private Jobs $jobs,
 		private IL10N $l,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -85,7 +87,7 @@ class WorkspaceController extends Controller {
 	}
 
 	/**
-	 * Ends a current folder: its settings and pictures go, its files stay as they are.
+	 * Ends a current folder: its settings, pictures and jobs go, its files stay as they are.
 	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/workspaces/{id}', requirements: ['id' => '\d+'])]
@@ -99,6 +101,7 @@ class WorkspaceController extends Controller {
 		$this->settings->saveCurrentFolders($after);
 		$this->workspaces->sync($before, $after);
 		$this->themeFiles->deleteAll($id);
+		$this->jobs->forget($id);
 		return new JSONResponse(['workspaces' => $this->access->workspacesOf($user)]);
 	}
 

@@ -72,13 +72,20 @@ SECTIONS = {
     # A section without pieces, which only the admin sees.
     "Flutes": (None, {"Sheets": [], "Audio": [], "Video": []}),
 }
-# The app settings the browser tests expect: members read, the manager manages, and the
-# folder Sections is the one current folder with every section above.
+# The app settings the browser tests expect: members read, the manager manages, the folder
+# Sections is a current folder with every section above, and Current a second one.
 READ_GROUPS = ["members"]
 MANAGE_USERS = ["manager"]
 # The manager can write to the whole folder Sections, as to a team folder, and has a folder
 # of their own that the browser tests make a current folder and end again.
 MANAGER_FOLDER = "Rehearsals"
+# The second current folder, which holds a piece for the container to build, distribute and
+# archive, and the archive it goes to. The manager can write to both, as to team folders.
+CURRENT = "Current"
+ARCHIVE = "Archive"
+PIECE = "Etude"
+# The sections of the current folder: the part of the piece and the score with the band.
+CURRENT_SECTIONS = {"Trumpet 1": (["Trumpet 1"], []), "Conductor": ([], ["score", "band"])}
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
 # PDFs that are a scanned image instead of text, like sheets a band scans from paper.
@@ -234,6 +241,30 @@ def register_daemon(env: dict[str, str]) -> bool:
     return changed
 
 
+def musicxml(title: str, part: str) -> bytes:
+    """An invented piece of four bars for one part, in C, to build in the container."""
+    pitches = "CDEF GFED CEGE C".replace(" ", "")
+    measures = []
+    for number in range(4):
+        notes = "".join(
+            f"<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>"
+            for step in pitches[number * 4 : number * 4 + 4]
+        )
+        attributes = (
+            "<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats>"
+            "<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"
+            if number == 0
+            else ""
+        )
+        measures.append(f'<measure number="{number + 1}">{attributes}{notes}</measure>')
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">'
+        f"<work><work-title>{title}</work-title></work>"
+        f'<part-list><score-part id="P1"><part-name>{part}</part-name></score-part></part-list>'
+        f'<part id="P1">{"".join(measures)}</part></score-partwise>\n'
+    ).encode()
+
+
 def pdf(text: str, pages: int = 1) -> bytes:
     """An A4 PDF whose pages show the file name and their number, so a test can see which
     file and which page opened."""
@@ -372,6 +403,15 @@ def main() -> int:
     if Client("manager", env["MEMBER_PASSWORD"]).mkdir(MANAGER_FOLDER):
         changes.append(f"manager's {MANAGER_FOLDER}")
 
+    for folder in (CURRENT, f"{CURRENT}/{PIECE}", ARCHIVE):
+        if admin.mkdir(folder):
+            changes.append(folder)
+    if admin.upload(f"{CURRENT}/{PIECE}/{PIECE}.musicxml", musicxml(PIECE, "Trumpet 1")):
+        changes.append(f"{CURRENT}/{PIECE}/{PIECE}.musicxml")
+    for folder in (CURRENT, ARCHIVE):
+        if admin.share(f"/{folder}", SHARE_USER, "manager", ALL_PERMISSIONS):
+            changes.append(f"share {folder} with manager")
+
     current = admin.file_id("Sections")
     # In the shape the app saves, so that a test that restores the settings leaves nothing
     # for the next run of the seed to do.
@@ -395,13 +435,31 @@ def main() -> int:
         "theme": {"color": ""},
         "tags": {"album": "", "artist": "", "albumArtist": "", "genre": ""},
     }
+    second = admin.file_id(CURRENT)
+    pieces = {
+        **workspace,
+        "archiveFolder": admin.file_id(ARCHIVE),
+        "sections": [
+            {
+                "fileId": admin.file_id(f"Sections/{name}"),
+                "name": name,
+                "parts": parts,
+                "files": files,
+                "groups": [],
+                "flat": True,
+            }
+            for name, (parts, files) in CURRENT_SECTIONS.items()
+        ],
+        "names": {"pdfPath": "Sheets", "audioPath": "Audio", "videoPath": "Video", "scoreName": "", "bandName": ""},
+    }
     settings = [
         set_app_config("read_groups", READ_GROUPS),
         set_app_config("read_users", []),
         set_app_config("manage_groups", []),
         set_app_config("manage_users", MANAGE_USERS),
-        set_app_config("current_folders", [current]),
+        set_app_config("current_folders", [current, second]),
         set_app_config(f"workspace_{current}", workspace),
+        set_app_config(f"workspace_{second}", pieces),
     ]
     # The list of sections of the first version, which the current folder replaces.
     if occ("config:app:delete", "pult", "sections", "--error-if-not-exists", check=False).returncode == 0:

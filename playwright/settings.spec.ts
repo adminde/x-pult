@@ -77,5 +77,6 @@ test('a swell of 1 is refused with a message', async ({ page }) => {
 	await form.getByLabel('Swell 1').fill('1')
 	await form.getByRole('button', { name: 'Save' }).click()
 
-	await expect(page.getByText('Swell of brass.tuba must lie between 0 and 1')).toBeVisible()
+	// exact: the toast repeats its text, with "Error:" in front, for screen readers.
+	await expect(page.getByText('Swell of brass.tuba must lie between 0 and 1', { exact: true })).toBeVisible()
 })

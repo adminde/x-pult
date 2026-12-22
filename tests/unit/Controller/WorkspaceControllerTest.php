@@ -13,6 +13,7 @@ use OCA\XPult\Controller\WorkspaceController;
 use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Catalog;
 use OCA\XPult\Service\Fields;
+use OCA\XPult\Service\Jobs;
 use OCA\XPult\Service\Settings;
 use OCA\XPult\Service\ThemeFiles;
 use OCA\XPult\Service\Workspaces;
@@ -32,6 +33,7 @@ class WorkspaceControllerTest extends TestCase {
 	private Workspaces&MockObject $workspaces;
 	private ThemeFiles&MockObject $themeFiles;
 	private Catalog&MockObject $catalog;
+	private Jobs&MockObject $jobs;
 	private IRequest&MockObject $request;
 	private WorkspaceController $controller;
 
@@ -42,6 +44,7 @@ class WorkspaceControllerTest extends TestCase {
 		$this->workspaces = $this->createMock(Workspaces::class);
 		$this->themeFiles = $this->createMock(ThemeFiles::class);
 		$this->catalog = $this->createMock(Catalog::class);
+		$this->jobs = $this->createMock(Jobs::class);
 		$this->request = $this->createMock(IRequest::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnCallback(fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
@@ -50,7 +53,7 @@ class WorkspaceControllerTest extends TestCase {
 		$session = $this->createMock(IUserSession::class);
 		$session->method('getUser')->willReturn($user);
 		$this->controller = new WorkspaceController($this->request, $session, $this->access, $this->settings, $this->workspaces,
-			new WorkspaceValidator(new Fields($l10n)), $this->themeFiles, $this->catalog, $l10n);
+			new WorkspaceValidator(new Fields($l10n)), $this->themeFiles, $this->catalog, $this->jobs, $l10n);
 	}
 
 	public function testRoutesAnswer403ForOthers(): void {
@@ -149,12 +152,13 @@ class WorkspaceControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->add(42)->getStatus());
 	}
 
-	public function testRemoveDropsTheFolderAndItsPictures(): void {
+	public function testRemoveDropsTheFolderItsPicturesAndItsJobs(): void {
 		$this->access->method('canManage')->willReturn(true);
 		$this->settings->method('currentFolders')->willReturn([41, 42]);
 		$this->settings->expects($this->once())->method('saveCurrentFolders')->with([42]);
 		$this->workspaces->expects($this->once())->method('sync')->with([41, 42], [42]);
 		$this->themeFiles->expects($this->once())->method('deleteAll')->with(41);
+		$this->jobs->expects($this->once())->method('forget')->with(41);
 
 		$this->assertSame(Http::STATUS_OK, $this->controller->remove(41)->getStatus());
 	}
