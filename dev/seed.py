@@ -84,7 +84,11 @@ MANAGER_FOLDER = "Rehearsals"
 CURRENT = "Current"
 ARCHIVE = "Archive"
 PIECE = "Etude"
-# The sections of the current folder: the part of the piece and the score with the band.
+# The folder inside the piece that holds its MusicXML.
+DATA = "Data"
+# The sections of the current folder, in folders of their own so that the jobs never touch the
+# sections the browser tests read: the part of the piece and the score with the band.
+DESKS = "Desks"
 CURRENT_SECTIONS = {"Trumpet 1": (["Trumpet 1"], []), "Conductor": ([], ["score", "band"])}
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
@@ -406,12 +410,13 @@ def main() -> int:
     if Client("manager", env["MEMBER_PASSWORD"]).mkdir(MANAGER_FOLDER):
         changes.append(f"manager's {MANAGER_FOLDER}")
 
-    for folder in (CURRENT, f"{CURRENT}/{PIECE}", ARCHIVE):
+    desks = [f"{DESKS}/{name}" for name in CURRENT_SECTIONS]
+    for folder in (CURRENT, f"{CURRENT}/{PIECE}", f"{CURRENT}/{PIECE}/{DATA}", ARCHIVE, DESKS, *desks):
         if admin.mkdir(folder):
             changes.append(folder)
-    if admin.upload(f"{CURRENT}/{PIECE}/{PIECE}.musicxml", musicxml(PIECE, "Trumpet 1")):
-        changes.append(f"{CURRENT}/{PIECE}/{PIECE}.musicxml")
-    for folder in (CURRENT, ARCHIVE):
+    if admin.upload(f"{CURRENT}/{PIECE}/{DATA}/{PIECE}.musicxml", musicxml(PIECE, "Trumpet 1")):
+        changes.append(f"{CURRENT}/{PIECE}/{DATA}/{PIECE}.musicxml")
+    for folder in (CURRENT, ARCHIVE, DESKS):
         if admin.share(f"/{folder}", SHARE_USER, "manager", ALL_PERMISSIONS):
             changes.append(f"share {folder} with manager")
 
@@ -433,7 +438,14 @@ def main() -> int:
         ],
         "groups": [],
         "missing": [],
-        "names": {"pdfPath": "", "audioPath": "", "videoPath": "", "scoreName": "", "bandName": ""},
+        "names": {
+            "musicxmlPath": "",
+            "pdfPath": "",
+            "audioPath": "",
+            "videoPath": "",
+            "scoreName": "",
+            "bandName": "",
+        },
         "output": {"mscz": False, "midi": False},
         "theme": {"color": ""},
         "tags": {"album": "", "artist": "", "albumArtist": "", "genre": ""},
@@ -444,7 +456,7 @@ def main() -> int:
         "archiveFolder": admin.file_id(ARCHIVE),
         "sections": [
             {
-                "fileId": admin.file_id(f"Sections/{name}"),
+                "fileId": admin.file_id(f"{DESKS}/{name}"),
                 "name": name,
                 "parts": parts,
                 "files": files,
@@ -453,7 +465,16 @@ def main() -> int:
             }
             for name, (parts, files) in CURRENT_SECTIONS.items()
         ],
-        "names": {"pdfPath": "Sheets", "audioPath": "Audio", "videoPath": "Video", "scoreName": "", "bandName": ""},
+        "names": {
+            "musicxmlPath": DATA,
+            "pdfPath": "Sheets",
+            "audioPath": "Audio",
+            "videoPath": "Video",
+            "scoreName": "",
+            "bandName": "",
+        },
+        # Invented tags, so that the distribution writes tags into the MP3s it copies.
+        "tags": {"album": "Rehearsal", "artist": "Dev band", "albumArtist": "Dev band", "genre": "Brass band"},
     }
     settings = [
         set_app_config("read_groups", READ_GROUPS),

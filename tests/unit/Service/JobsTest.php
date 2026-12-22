@@ -205,7 +205,13 @@ class JobsTest extends TestCase {
 	 */
 	private function folder(string $name, int $id, array $files): Folder&MockObject {
 		$nodes = [];
+		$inner = [];
 		foreach ($files as $file => $time) {
+			if (str_contains($file, '/')) {
+				[$folder, $file] = explode('/', $file, 2);
+				$inner[$folder][$file] = $time;
+				continue;
+			}
 			$node = $this->createMock(File::class);
 			$node->method('getName')->willReturn($file);
 			$node->method('getMTime')->willReturn($time);
@@ -215,6 +221,12 @@ class JobsTest extends TestCase {
 		$folder->method('getName')->willReturn($name);
 		$folder->method('getId')->willReturn($id);
 		$folder->method('getDirectoryListing')->willReturn($nodes);
+		$subfolders = [];
+		foreach ($inner as $folderName => $folderFiles) {
+			$subfolders[$folderName] = $this->folder($folderName, 0, $folderFiles);
+		}
+		$folder->method('nodeExists')->willReturnCallback(fn (string $path) => isset($subfolders[$path]));
+		$folder->method('get')->willReturnCallback(fn (string $path) => $subfolders[$path]);
 		return $folder;
 	}
 
@@ -226,7 +238,7 @@ class JobsTest extends TestCase {
 		$workspace = $this->createMock(Folder::class);
 		$workspace->method('getDirectoryListing')->willReturn($folders);
 		$this->userFolder->method('getFirstNodeById')->with(41)->willReturn($workspace);
-		$this->workspaces->method('get')->willReturn(['names' => ['pdfPath' => '', 'audioPath' => '']]);
+		$this->workspaces->method('get')->willReturn(['names' => ['musicxmlPath' => 'Data', 'pdfPath' => '', 'audioPath' => '']]);
 		$this->mapper->method('ended')->willReturn($ended);
 		return array_column($this->jobs->pieces($this->user, 41), 'state', 'name');
 	}
@@ -253,6 +265,14 @@ class JobsTest extends TestCase {
 			$this->job(11, Job::DISTRIBUTE, Job::PREVIEW, Job::DONE, 5, ['problems' => ['Trombone has no section']], $t + 20),
 			$this->job(12, Job::DISTRIBUTE, Job::RUN, Job::DONE, 6, ['problems' => []], $t + 20),
 		]));
+	}
+
+	public function testTheMusicXmlCountsInItsFolderAndInTheFolderOfThePiece(): void {
+		$t = self::NOW - 1000;
+		$this->assertSame(['Moved' => 'outdated', 'Old' => 'built'], $this->states([
+			$this->folder('Moved', 1, ['Data/Moved.musicxml' => $t + 10, 'Moved.pdf' => $t]),
+			$this->folder('Old', 2, ['Old.musicxml' => $t, 'Old.pdf' => $t + 10]),
+		], []));
 	}
 
 	public function testACheckMarksThePiecesItFoundProblemsIn(): void {

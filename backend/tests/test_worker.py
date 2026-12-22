@@ -76,6 +76,9 @@ def test_the_source_is_the_musicxml_named_after_the_folder():
     remote = Remote(Nextcloud({"Current/Etude": None, "Current/Etude/Other.musicxml": b"", "Current/Etude/Etude.mxl": b""}))
 
     assert asyncio.run(find_source(remote, P("/Current/Etude"))) == P("/Current/Etude/Etude.mxl")
+    data = Remote(Nextcloud({"Current/Etude/Data/Etude.musicxml": b"", "Current/Etude/Etude.musicxml": b""}))
+    assert asyncio.run(find_source(data, P("/Current/Etude"), "Data")) == P("/Current/Etude/Data/Etude.musicxml")
+    assert asyncio.run(find_source(remote, P("/Current/Etude"), "Data")) == P("/Current/Etude/Etude.mxl")
     with pytest.raises(BuildFailed, match="Empty has no MusicXML named Empty.musicxml"):
         asyncio.run(find_source(remote, P("/Current/Empty")))
 

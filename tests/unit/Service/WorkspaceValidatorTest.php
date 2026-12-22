@@ -47,7 +47,7 @@ class WorkspaceValidatorTest extends TestCase {
 				['name' => 'Rhythm', 'parts' => ['Hi-Hat', 'Toms', 'Timpani*']],
 			],
 			'missing' => [['part' => 'Trumpet 2', 'section' => 'Trumpet 2', 'reader' => 'Trumpet 1']],
-			'names' => ['pdfPath' => 'Sheets', 'audioPath' => 'Audio', 'videoPath' => 'Video', 'scoreName' => 'Score', 'bandName' => 'Full band'],
+			'names' => ['musicxmlPath' => 'Data', 'pdfPath' => 'Sheets', 'audioPath' => 'Audio', 'videoPath' => 'Video', 'scoreName' => 'Score', 'bandName' => 'Full band'],
 			'output' => ['mscz' => false, 'midi' => false],
 			'theme' => ['color' => ''],
 			'tags' => ['album' => 'Marches', 'artist' => 'The Band', 'albumArtist' => 'The Band', 'genre' => 'Brass band'],
@@ -117,6 +117,15 @@ class WorkspaceValidatorTest extends TestCase {
 		$document['names']['bandName'] = 'Full/band';
 
 		$this->expectException(InvalidSettings::class);
+		$this->validator->validate($document);
+	}
+
+	public function testTheFolderForMusicXmlIsOneFolderOfThePiece(): void {
+		$document = self::exampleDocument();
+		$document['names']['musicxmlPath'] = 'Data/2026';
+
+		$this->expectException(InvalidSettings::class);
+		$this->expectExceptionMessage('Folder for MusicXML');
 		$this->validator->validate($document);
 	}
 

@@ -103,6 +103,10 @@
 					<input v-model="document.names.bandName" type="text" :placeholder="t('pult', 'such as Band')">
 				</label>
 				<label>
+					{{ t('pult', 'Folder for MusicXML') }}
+					<input v-model="document.names.musicxmlPath" type="text" :placeholder="t('pult', 'such as Data')">
+				</label>
+				<label>
 					{{ t('pult', 'Folder for PDFs') }}
 					<input v-model="document.names.pdfPath" type="text" :placeholder="t('pult', 'such as Sheets')">
 				</label>
@@ -117,6 +121,7 @@
 			</div>
 			<p class="manage__hint">
 				{{ t('pult', 'The score and the band are called after the piece and this word, such as March - Score.pdf. The folders lie inside every section. Empty fields put the files straight into the section.') }}
+				{{ t('pult', 'The MusicXML of a piece is named after it and lies in its folder for MusicXML, or else straight in the folder of the piece.') }}
 			</p>
 
 			<h3>{{ t('pult', 'Archive') }}</h3>

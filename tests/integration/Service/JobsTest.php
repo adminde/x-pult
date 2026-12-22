@@ -22,7 +22,7 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * Jobs against the database and the seeded folders of dev/seed.py: the manager manages the
- * current folder Current with the piece Etude, whose sections lie in the admin's Sections.
+ * current folder Current with the piece Etude, whose sections lie in the admin's Desks.
  *
  * Every test runs in a transaction that it rolls back. A container that runs next to the tests
  * would otherwise claim their jobs before they do.
@@ -69,7 +69,7 @@ class JobsTest extends TestCase {
 		$this->assertNotNull($claimed);
 		$this->assertSame([$job->getId(), 'manager', '/Current', '/Current/Etude'],
 			[$claimed['id'], $claimed['user'], $claimed['workspace'], $claimed['piece']]);
-		$this->assertEquals((object)['Trumpet 1' => '/Sections/Trumpet 1', 'Conductor' => '/Sections/Conductor'], $claimed['sections']);
+		$this->assertEquals((object)['Trumpet 1' => '/Desks/Trumpet 1', 'Conductor' => '/Desks/Conductor'], $claimed['sections']);
 		$this->assertSame(Job::RUNNING, $this->mapper->byId($job->getId())?->getState());
 		$this->assertNull($this->jobs->claim());
 	}

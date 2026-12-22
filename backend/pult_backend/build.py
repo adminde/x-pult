@@ -25,11 +25,13 @@ class BuildFailed(Exception):
     pass
 
 
-async def find_source(remote: Remote, piece: PurePosixPath) -> PurePosixPath:
-    for extension in EXTENSIONS:
-        source = piece / f"{piece.name}{extension}"
-        if await remote.exists(source):
-            return source
+async def find_source(remote: Remote, piece: PurePosixPath, folder: str = "") -> PurePosixPath:
+    """The MusicXML in ``folder`` inside the piece, else in the folder of the piece itself."""
+    for inner in dict.fromkeys([piece / folder if folder else piece, piece]):
+        for extension in EXTENSIONS:
+            source = inner / f"{piece.name}{extension}"
+            if await remote.exists(source):
+                return source
     raise BuildFailed(f"{piece.name} has no MusicXML named {piece.name}.musicxml")
 
 
@@ -44,7 +46,7 @@ def target_of(file: Path, piece: PurePosixPath, settings: Settings) -> PurePosix
 async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: Log) -> dict:
     """Sets the piece of ``job`` in ``work`` and uploads what came out. Returns the files."""
     piece = PurePosixPath(job["piece"])
-    source = await find_source(remote, piece)
+    source = await find_source(remote, piece, job.get("musicxmlPath", ""))
     local = work / "source" / source.name
     local.parent.mkdir()
     await remote.download(source, local)

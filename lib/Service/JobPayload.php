@@ -80,6 +80,7 @@ class JobPayload {
 			'piece' => $piece,
 			'archive' => $archive,
 			'sections' => (object)$sections,
+			'musicxmlPath' => $document['names']['musicxmlPath'],
 			'settings' => json_decode($this->xsatzSettings->json($job->getWorkspace()), false, 512, JSON_THROW_ON_ERROR),
 			'pictures' => [
 				'logo' => $this->picture($job->getWorkspace(), 'logo'),

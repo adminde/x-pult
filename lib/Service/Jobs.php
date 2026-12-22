@@ -235,7 +235,7 @@ class Jobs {
 			if (!$node instanceof Folder || str_starts_with($node->getName(), '.')) {
 				continue;
 			}
-			$files = $this->files($node, $names['pdfPath'], $names['audioPath']);
+			$files = $this->files($node, $names['musicxmlPath'], $names['pdfPath'], $names['audioPath']);
 			$pieces[] = [
 				'id' => $node->getId(),
 				'name' => $node->getName(),
@@ -292,12 +292,20 @@ class Jobs {
 	 *
 	 * @return array{musicxml: ?int, oldestPdf: ?int, newest: ?int}
 	 */
-	private function files(Folder $piece, string $pdfPath, string $audioPath): array {
+	private function files(Folder $piece, string $musicxmlPath, string $pdfPath, string $audioPath): array {
 		$result = ['musicxml' => null, 'oldestPdf' => null, 'newest' => null];
-		foreach ($piece->getDirectoryListing() as $node) {
-			$info = pathinfo($node->getName());
-			if ($node instanceof File && $info['filename'] === $piece->getName() && in_array(strtolower($info['extension'] ?? ''), self::MUSICXML, true)) {
-				$result['musicxml'] = $node->getMTime();
+		// The folder for MusicXML first, then the folder of the piece, where pieces lie from
+		// before the folder was set, as the container looks for them.
+		foreach (array_unique([$musicxmlPath, '']) as $path) {
+			$folder = $path === '' ? $piece : ($piece->nodeExists($path) ? $piece->get($path) : null);
+			if (!$folder instanceof Folder || $result['musicxml'] !== null) {
+				continue;
+			}
+			foreach ($folder->getDirectoryListing() as $node) {
+				$info = pathinfo($node->getName());
+				if ($node instanceof File && $info['filename'] === $piece->getName() && in_array(strtolower($info['extension'] ?? ''), self::MUSICXML, true)) {
+					$result['musicxml'] = $node->getMTime();
+				}
 			}
 		}
 		foreach (array_unique([$pdfPath, $audioPath]) as $path) {
