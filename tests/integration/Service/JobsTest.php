@@ -69,7 +69,7 @@ class JobsTest extends TestCase {
 		$this->assertNotNull($claimed);
 		$this->assertSame([$job->getId(), 'manager', '/Current', '/Current/Etude'],
 			[$claimed['id'], $claimed['user'], $claimed['workspace'], $claimed['piece']]);
-		$this->assertEquals((object)['Trumpet 1' => '/Desks/Trumpet 1', 'Conductor' => '/Desks/Conductor'], $claimed['sections']);
+		$this->assertEquals((object)['Front desk' => '/Desks/Front desk', 'Score desk' => '/Desks/Score desk'], $claimed['sections']);
 		$this->assertSame(Job::RUNNING, $this->mapper->byId($job->getId())?->getState());
 		$this->assertNull($this->jobs->claim());
 	}

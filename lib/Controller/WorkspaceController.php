@@ -213,8 +213,8 @@ class WorkspaceController extends Controller {
 
 	/**
 	 * What the page shows: the settings, the folders they name as the manager sees them
-	 * (null for one the manager does not see), the pictures, how many readers see each section
-	 * folder and the pieces.
+	 * (null for one the manager does not see), the pictures and how many readers see each
+	 * section folder. The pieces come with the jobs.
 	 *
 	 * @param array{archiveFolder: ?int, sections: list<array{fileId: int, ...}>, ...} $document
 	 * @return array<string, mixed>
@@ -231,7 +231,6 @@ class WorkspaceController extends Controller {
 			'folders' => (object)$folders,
 			'pictures' => ['logo' => $this->themeFiles->has($id, 'logo'), 'cover' => $this->themeFiles->has($id, 'cover')],
 			'readers' => (object)$this->access->readerCounts(array_column($document['sections'], 'fileId')),
-			'pieces' => $this->catalog->subfolders($user->getUID(), $id),
 		];
 	}
 

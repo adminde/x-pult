@@ -89,7 +89,7 @@ DATA = "Data"
 # The sections of the current folder, in folders of their own so that the jobs never touch the
 # sections the browser tests read: the part of the piece and the score with the band.
 DESKS = "Desks"
-CURRENT_SECTIONS = {"Trumpet 1": (["Trumpet 1"], []), "Conductor": ([], ["score", "band"])}
+CURRENT_SECTIONS = {"Front desk": (["Trumpet 1"], []), "Score desk": ([], ["score", "band"])}
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
 # PDFs that are a scanned image instead of text, like sheets a band scans from paper.

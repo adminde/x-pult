@@ -129,27 +129,6 @@ class Catalog {
 	}
 
 	/**
-	 * The names of the folders directly inside the folder, which are the pieces of a current
-	 * folder, sorted as a member reads them.
-	 *
-	 * @return list<string>
-	 */
-	public function subfolders(string $userId, int $fileId): array {
-		$folder = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
-		if (!$folder instanceof Folder) {
-			return [];
-		}
-		$names = [];
-		foreach ($folder->getDirectoryListing() as $node) {
-			if ($node instanceof Folder && !str_starts_with($node->getName(), '.')) {
-				$names[] = $node->getName();
-			}
-		}
-		usort($names, fn (string $a, string $b) => [self::sortKey($a), $a] <=> [self::sortKey($b), $b]);
-		return $names;
-	}
-
-	/**
 	 * The names of the parts in the file names below the folder, as suggestions for the parts
 	 * of a section. A variant such as "Trumpet 1 (slow)" counts as its part.
 	 *

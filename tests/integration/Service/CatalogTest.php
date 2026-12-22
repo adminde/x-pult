@@ -99,8 +99,7 @@ class CatalogTest extends TestCase {
 		$this->assertSame(['Full band', 'Trumpet 1'], $this->catalog->partsBelow('admin', $trumpetId));
 	}
 
-	public function testSubfoldersAndFolderAsTheUserSeesIt(): void {
-		$this->assertSame(['Audio', 'Sheets', 'Video'], $this->catalog->subfolders('member2', $this->percussionId));
+	public function testTheFolderAsTheUserSeesIt(): void {
 		$this->assertSame(['name' => 'My drums', 'path' => '/My drums'], $this->catalog->folderOf('member2', $this->percussionId));
 		$this->assertNull($this->catalog->folderOf('member1', $this->percussionId));
 	}

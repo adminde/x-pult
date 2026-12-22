@@ -8,15 +8,15 @@
 		<h2 class="hidden-visually">
 			{{ workspace.name }}
 		</h2>
+		<p class="manage__hint">
+			{{ t('pult', 'Current folder {path}. X-Satz makes the files of every piece in it and gives them to the sections.', { path: workspace.path }) }}
+		</p>
+		<PiecesPanel :workspace="workspace" />
+
+		<h3>{{ t('pult', 'Settings') }}</h3>
 		<NcLoadingIcon v-if="document === null" :size="44" />
 
 		<form v-else class="manage__form" @submit.prevent="save">
-			<p class="manage__hint">
-				{{ t('pult', 'Current folder {path}. X-Satz makes the files of every piece in it and gives them to the sections.', { path: workspace.path }) }}
-			</p>
-			<p v-if="pieces.length > 0" class="manage__hint" data-testid="pieces-of-folder">
-				{{ t('pult', 'Pieces: {pieces}', { pieces: pieces.join(', ') }) }}
-			</p>
 			<!-- Up here and not beside Save, which stands alone at the end of the page. -->
 			<NcButton variant="tertiary" @click="end">
 				<template #icon>
@@ -211,6 +211,7 @@ import PictureField from '../settings/PictureField.vue'
 import RowTable from '../settings/RowTable.vue'
 import { pickFolder } from '../settings/pickFolder.js'
 import { fetchParts, fetchWorkspace, removeWorkspace, saveWorkspace } from '../api.js'
+import PiecesPanel from './PiecesPanel.vue'
 import SectionCard from './SectionCard.vue'
 
 const props = defineProps({
@@ -222,7 +223,6 @@ const emit = defineEmits(['ended', 'saved'])
 const document = ref(null)
 const folders = ref({})
 const readers = ref({})
-const pieces = ref([])
 const parts = ref([])
 const pictures = reactive({ logo: false, cover: false })
 const saving = ref(false)
@@ -233,7 +233,6 @@ function apply(state) {
 	document.value = state.document
 	folders.value = state.folders
 	readers.value = state.readers
-	pieces.value = state.pieces
 	pictures.logo = state.pictures.logo
 	pictures.cover = state.pictures.cover
 }

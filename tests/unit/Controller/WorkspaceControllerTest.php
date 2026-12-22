@@ -74,7 +74,6 @@ class WorkspaceControllerTest extends TestCase {
 		$this->access->method('canSee')->willReturn(true);
 		$this->workspaces->method('get')->willReturn(WorkspaceValidator::defaults());
 		$this->catalog->method('folderOf')->willReturn(['name' => 'Folder', 'path' => '/Folder']);
-		$this->catalog->method('subfolders')->willReturn(['March']);
 		$document = WorkspaceValidatorTest::exampleDocument();
 		$this->workspaces->expects($this->once())->method('save')->with(41, $document);
 
@@ -83,7 +82,6 @@ class WorkspaceControllerTest extends TestCase {
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$data = $response->getData();
 		$this->assertSame($document, $data['document']);
-		$this->assertSame(['March'], $data['pieces']);
 		$this->assertSame(['name' => 'Folder', 'path' => '/Folder'], ((array)$data['folders'])['90']);
 	}
 
