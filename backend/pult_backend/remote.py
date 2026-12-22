@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
-from nc_py_api import AsyncNextcloudApp
+from nc_py_api import AsyncNextcloudApp, NextcloudException
 from nc_py_api.files import FsNode
 from xsatz.files import Entry, Listing
 from xsatz.tags import ID3_HEADER, content_key, read_fingerprint, tag_size
@@ -49,7 +49,7 @@ class Remote:
         """
         entries: list[Entry] = []
         for path in paths:
-            node = await self.nc.files.by_path(str(path))
+            node = await self.node(path)
             if node is None:
                 continue
             entries.append(entry_of(path, node))
@@ -72,8 +72,18 @@ class Remote:
         await self.nc.files.download2stream(str(path), buffer)
         return buffer.getvalue()
 
+    async def node(self, path: PurePosixPath) -> FsNode | None:
+        """The file or folder at ``path``, None when there is none."""
+        # by_path of nc_py_api raises the 404 of WebDAV for a missing path instead of giving None.
+        try:
+            return await self.nc.files.by_path(str(path))
+        except NextcloudException as error:
+            if error.status_code == 404:
+                return None
+            raise
+
     async def exists(self, path: PurePosixPath) -> bool:
-        return await self.nc.files.by_path(str(path)) is not None
+        return await self.node(path) is not None
 
     async def download(self, path: PurePosixPath, target: Path) -> None:
         with target.open("wb") as file:

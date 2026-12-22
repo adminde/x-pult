@@ -18,6 +18,7 @@ from pathlib import Path
 from nc_py_api import AsyncNextcloudApp
 from xsatz.config import Settings
 
+from .archive import archive, check_all
 from .build import build
 from .distribute import distribute
 from .log import Log
@@ -32,7 +33,7 @@ POLL_SECONDS = 3
 RETRY_SECONDS = 10
 
 Action = Callable[[dict, Settings, Remote, Path, Log], Awaitable[dict]]
-ACTIONS: dict[str, Action] = {"build": build, "distribute": distribute}
+ACTIONS: dict[str, Action] = {"build": build, "distribute": distribute, "archive": archive, "check": check_all}
 
 logger = logging.getLogger(__name__)
 

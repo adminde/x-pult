@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
+from nc_py_api import NextcloudException
+
 
 @dataclass
 class Info:
@@ -32,10 +34,15 @@ class Files:
         return Node(path + ("/" if content is None else ""), content is None, Info(len(content or b"")))
 
     async def by_path(self, path: str) -> Node | None:
+        # As nc_py_api does: a missing path raises instead of giving None.
         path = path.strip("/")
-        return self._node(path) if path in self.tree else None
+        if path not in self.tree:
+            raise NextcloudException(404, reason="Not Found")
+        return self._node(path)
 
     async def listdir(self, path: str, depth: int = 1) -> list[Node]:
+        if path.strip("/") not in self.tree:
+            raise NextcloudException(404, reason="Not Found")
         top = PurePosixPath(path.strip("/"))
         inside = [p for p in self.tree if PurePosixPath(p) != top and top in PurePosixPath(p).parents]
         if depth != -1:
