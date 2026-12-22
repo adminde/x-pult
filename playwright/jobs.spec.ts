@@ -15,13 +15,16 @@ const MUSICXML = '<?xml version="1.0"?>\n<score-partwise version="4.0"><work><wo
 
 let currentId: number
 
+test.beforeAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'manager', async (page) => {
+		const { data } = await api(page, 'GET', '/apps/pult/api/workspaces')
+		currentId = data.workspaces.find((workspace: { name: string }) => workspace.name === 'Current').fileId
+	})
+})
+
 async function openCurrent(page: Page): Promise<void> {
-	if (!page.url().includes('/apps/')) {
-		await login(page, 'manager')
-	}
+	await login(page, 'manager')
 	await page.goto('apps/pult/')
-	const { data } = await api(page, 'GET', '/apps/pult/api/workspaces')
-	currentId = data.workspaces.find((workspace: { name: string }) => workspace.name === 'Current').fileId
 }
 
 /**
@@ -117,8 +120,7 @@ test('a preview with problems cannot be confirmed, one without problems can', as
 	expect(confirmed).toBe(true)
 })
 
-test('a member gets 403 for the jobs and the uploads', async ({ browser, page }, testInfo) => {
-	await asUser(browser, testInfo, 'manager', openCurrent)
+test('a member gets 403 for the jobs and the uploads', async ({ page }) => {
 	await login(page, 'member1')
 	await page.goto('apps/pult/')
 
