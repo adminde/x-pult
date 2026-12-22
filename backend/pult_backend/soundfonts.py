@@ -18,6 +18,8 @@ from .remote import Remote
 # its shaped copies of SoundFonts there as well, so that MuseScore finds them.
 FOLDER = Path.home() / "Documents" / "MuseScore4" / "SoundFonts"
 EXTENSIONS = (".sf2", ".sf3")
+# MuseScore's own SoundFont, which needs no upload.
+BUILT_IN = "MS Basic"
 
 
 def played(settings: dict) -> set[str]:
@@ -42,6 +44,12 @@ async def fetch(job: dict, remote: Remote, log: Log, folder: Path) -> None:
     and X-Satz shapes the new one again.
     """
     names = played(job["settings"])
+    if names:
+        # MuseScore makes its folder only when it first runs for this user.
+        folder.mkdir(parents=True, exist_ok=True)
+    uploaded = {font["name"] for font in job.get("soundfonts", [])}
+    for name in sorted(names - uploaded - {BUILT_IN}):
+        await log.line(f"Pult has no SoundFont {name}, MuseScore plays MS Basic instead")
     for font in job.get("soundfonts", []):
         if font["name"] not in names:
             continue

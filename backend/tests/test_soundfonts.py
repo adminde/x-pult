@@ -83,3 +83,18 @@ def test_x_satz_shapes_the_soundfonts_in_the_folder_musescore_reads(tmp_path, mo
     settings = settings_of({"settings": {}, "sections": {}}, tmp_path)
 
     assert settings.audio.soundfont_path == tmp_path / "SoundFonts"
+
+
+def test_the_folder_of_musescore_is_made_when_it_is_missing(tmp_path):
+    nextcloud = Nextcloud({}, soundfonts={"Brass": BRASS})
+    folder = tmp_path / "Documents" / "MuseScore4" / "SoundFonts"
+
+    fetched(folder, nextcloud, job([font("Brass", BRASS)], {"brass": {"soundfont": "Brass"}}))
+
+    assert (folder / "Brass.sf2").read_bytes() == BRASS
+
+
+def test_a_soundfont_the_sound_plays_but_pult_lacks_is_named_in_the_log(tmp_path):
+    sounds = {"brass": {"soundfont": "Gone"}, "drum": {"soundfont": "MS Basic"}}
+
+    assert fetched(tmp_path, Nextcloud({}), job([], sounds)) == ["Pult has no SoundFont Gone, MuseScore plays MS Basic instead"]
