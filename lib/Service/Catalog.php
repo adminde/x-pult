@@ -25,17 +25,17 @@ class Catalog {
 
 	public function __construct(
 		private IRootFolder $rootFolder,
-		private Settings $settings,
+		private Workspaces $workspaces,
 	) {
 	}
 
 	/**
-	 * @return list<array{id: int, name: string}> in the order of the settings
+	 * @return list<array{id: int, name: string}> in the order of the current folders and their sections
 	 */
 	public function sections(string $userId): array {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$sections = [];
-		foreach ($this->settings->sections() as $section) {
+		foreach ($this->workspaces->sections() as $section) {
 			if ($userFolder->getFirstNodeById($section['fileId']) instanceof Folder) {
 				$sections[] = ['id' => $section['fileId'], 'name' => $section['name']];
 			}
@@ -50,7 +50,7 @@ class Catalog {
 	 * @return list<array{name: string, files: list<array{fileId: int, name: string, label: string, kind: string, path: string}>}>|null
 	 */
 	public function pieces(string $userId, int $sectionId): ?array {
-		if (!in_array($sectionId, array_column($this->settings->sections(), 'fileId'), true)) {
+		if (!in_array($sectionId, array_column($this->workspaces->sections(), 'fileId'), true)) {
 			return null;
 		}
 		$userFolder = $this->rootFolder->getUserFolder($userId);
