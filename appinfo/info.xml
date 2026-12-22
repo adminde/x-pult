@@ -15,7 +15,7 @@ shows each piece on one page: its PDFs to read and its recordings to play.
 
 Nextcloud admins choose the section folders and who may read the page.
 ]]></description>
-	<version>1.0.0</version>
+	<version>1.1.0</version>
 	<licence>agpl</licence>
 	<author>X-Pult contributors</author>
 	<namespace>XPult</namespace>
