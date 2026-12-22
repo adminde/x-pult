@@ -39,3 +39,4 @@ of the record whose decision they support.
 | [0004](0004-php-app-for-the-pages-exapp-for-the-work.md) | A PHP app for the pages, an ExApp for the work | Proposed |
 | [0005](0005-supported-nextcloud-versions.md) | Supported Nextcloud versions | Proposed |
 | [0006](0006-settings-in-two-levels-kept-in-nextcloud.md) | Settings in two levels, kept in Nextcloud | Proposed |
+| [0007](0007-jobs-run-in-a-container-that-acts-as-the-manager.md) | Jobs run in a container that acts as the manager | Proposed |

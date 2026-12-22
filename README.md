@@ -2,7 +2,9 @@
 
 A Nextcloud app that gives the members of a band one entry point to their music. The page
 "Pult" lists every piece of the section folders a member can see, without folders, and
-shows each piece on one page: its PDFs to read and its recordings to play.
+shows each piece on one page: its PDFs to read and its recordings to play. Its managers build
+the score, the parts and the practice files of a piece from the MusicXML, distribute them to
+the sections and archive the piece, with the container `pult_backend`.
 
 X-Pult comes from the Guggenmusik X-Treme and works with the file names that
 [X-Satz](https://github.com/adminde/x-satz) gives the parts and practice files of a piece.
@@ -14,8 +16,8 @@ tarball (`make appstore`, see [dev/README.md](dev/README.md)) and unpack it into
 `custom_apps` folder of the Nextcloud container of AIO:
 
 ```
-docker cp build/artifacts/pult-1.1.0.tar.gz nextcloud-aio-nextcloud:/tmp/
-docker exec nextcloud-aio-nextcloud tar -xzf /tmp/pult-1.1.0.tar.gz -C /var/www/html/custom_apps
+docker cp build/artifacts/pult-1.2.0.tar.gz nextcloud-aio-nextcloud:/tmp/
+docker exec nextcloud-aio-nextcloud tar -xzf /tmp/pult-1.2.0.tar.gz -C /var/www/html/custom_apps
 docker exec nextcloud-aio-nextcloud chown -R www-data:www-data /var/www/html/custom_apps/pult
 docker exec -u www-data nextcloud-aio-nextcloud php occ app:enable pult
 ```
@@ -23,7 +25,9 @@ docker exec -u www-data nextcloud-aio-nextcloud php occ app:enable pult
 Then, as an admin:
 
 1. Open Administration settings → X-Pult and choose the groups and people who may read and
-   who may manage. Set the sound of the practice files there too, and save.
+   who may manage. Upload the SoundFonts the practice files play, set the sound and save.
+   A SoundFont is stored as soon as it is chosen; the upload limit of the instance limits
+   its size.
 2. To start members on the pieces page, open Administration settings → Theming and set the
    default app to "Pult".
 
@@ -34,14 +38,43 @@ Then, as a manager, in Pult under "Management":
 2. Add its sections. Each section is a folder you can open, shared with the members of the
    section; the page says how many of the readers can open it. Give each section its parts,
    the kinds of files it gets and its groups.
-3. Set the substitutes, groups, file names, archive folder, design and tags, and save at
-   the end of the page. Logo and cover are stored as soon as they are chosen.
+3. Set the substitutes, groups, file names, the folder for the MusicXML, the archive folder,
+   design and tags, and save at the end of the page. Logo and cover are stored as soon as
+   they are chosen.
+4. Under "Pieces", upload the MusicXML of a new piece or a new version of one, build a piece,
+   and distribute or archive it. Distributing and archiving show what will happen first and
+   happen only when you confirm. "Check all" checks every piece of the folder and copies
+   nothing.
 
 Every setting lives in the database of Nextcloud; there is no `x-satz.conf`
 ([ADR 0006](docs/adr/0006-settings-in-two-levels-kept-in-nextcloud.md)).
 
 To update, delete the folder `custom_apps/pult`, unpack the new tarball the same way and
 run `occ upgrade`. The settings stay, they live in the database.
+
+## Install the container
+
+The container `pult_backend` builds, distributes and archives the pieces; without it the
+pieces panel says so and its buttons stay locked. It runs as an External App through HaRP,
+the deploy daemon of AppAPI that AIO offers
+([ADR 0007](docs/adr/0007-jobs-run-in-a-container-that-acts-as-the-manager.md)).
+
+1. In the AIO interface, enable the community container HaRP and let AIO restart.
+2. Find the name of its daemon, then install the container in the version of the app:
+
+   ```
+   docker exec -u www-data nextcloud-aio-nextcloud php occ app_api:daemon:list
+   docker exec -u www-data nextcloud-aio-nextcloud php occ app_api:app:register pult_backend harp_aio --info-xml https://raw.githubusercontent.com/adminde/x-pult/v1.2.0/backend/appinfo/info.xml --wait-finish
+   ```
+
+   Use the daemon name the list shows in place of `harp_aio`. AppAPI pulls the image
+   `ghcr.io/adminde/x-pult-backend:1.2.0` and starts it.
+
+To update, after the app: `occ app_api:app:update pult_backend --info-xml` with the URL of the
+new tag. App and container always have the same version.
+
+The image holds X-Satz and MuseScore 4.7.6, but no SoundFont: the ones the band plays are not
+free software. Without an uploaded SoundFont, MuseScore plays with its own MS Basic.
 
 ## Licence
 

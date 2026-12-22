@@ -30,11 +30,14 @@ python tools/gates/check.py                      # the gate. 0 green, 1 red, 2 e
 python tools/gates/check.py --only unit          # one stage alone
 ```
 
-The gate runs pre-commit, php-cs-fixer, Psalm, PHPUnit (unit), the frontend build, PHPUnit
-inside the local instance (integration) and Playwright (browser). Without the local instance
-the last two are "not checked", which never counts as green. The commit hook runs the file
-checks, the push hook the whole gate, and the CI (`.github/workflows/ci.yml`) the same gate
-on Linux, where integration and browser are "not checked".
+The gate runs pre-commit, php-cs-fixer, Psalm, PHPUnit (unit), pytest of the container in its
+test image (backend), the frontend build, PHPUnit inside the local instance (integration),
+Playwright (browser) and a run of build, distribution, check and archive in the deployed
+container (container). Without the local instance the last three are "not checked", and so
+is container without the deployed container, which never counts as green. The commit hook
+runs the file checks, the push hook the whole gate, and the CI (`.github/workflows/ci.yml`)
+the same gate on Linux, where integration, browser and container are "not checked". A tag
+`vX.Y.Z` builds the image of the container and pushes it to GHCR (`.github/workflows/image.yml`).
 
 ### Always
 
@@ -89,8 +92,9 @@ TODO or FIXME. Comments and docs are full sentences. If a comment has no real va
 X-Pult is a Nextcloud PHP app with a Vue frontend
 ([ADR 0004](docs/adr/0004-php-app-for-the-pages-exapp-for-the-work.md)). It reads files through
 Nextcloud's file API as the logged-in user, so a member sees exactly the section folders that
-are shared with them, under whatever name they gave the share. It needs no database table:
-the settings live in the app config, logo and cover in the app data. Admins set who reads,
+are shared with them, under whatever name they gave the share. The settings live in the app
+config, logo, cover and SoundFonts in the app data, and the jobs of the managers in the table
+`pult_jobs`. Admins set who reads,
 who manages and the sound; managers add current folders from their own files and set up
 each of them in Pult ([ADR 0006](docs/adr/0006-settings-in-two-levels-kept-in-nextcloud.md)).
 There is no `x-satz.conf`: `XSatzSettings` hands X-Satz the settings in the shape of its
@@ -105,21 +109,28 @@ lib/Settings/        # admin section "X-Pult"
 src/                 # Vue frontend, built with Vite into js/; manage/ and settings/ forms
 templates/           # server-rendered page frames
 l10n/                # German translation
+backend/             # the container pult_backend: Python with X-Satz and MuseScore, its tests
 tests/unit/          # PHPUnit with mocks, runs anywhere
 tests/integration/   # PHPUnit inside the dev instance, real files
 playwright/          # browser tests against the dev instance
 dev/                 # local Nextcloud with invented seed data
+tools/gates/         # the gate, check.py, and its end-to-end run of the container
 ```
 
-A later step adds a container (Nextcloud ExApp) under `backend/` that runs X-Satz and
-MuseScore to build, distribute and archive pieces. The member page never depends on it.
+The container `pult_backend` (a Nextcloud ExApp under `backend/`) runs X-Satz and MuseScore
+to build, distribute and archive pieces. It takes the jobs managers start on the management
+page from Pult and works on the files through WebDAV as the manager who started them
+([ADR 0007](docs/adr/0007-jobs-run-in-a-container-that-acts-as-the-manager.md)). The member
+page never depends on it.
 
-## Current phase: step 2 – the settings
+## Current phase: step 3 – the container
 
-Step 1, the member page, is done: a member opens "Pult", picks a section in the sidebar, sees
-its pieces as a flat list and opens one piece on one page with its PDFs and its recordings.
+Step 1, the member page, and step 2, the settings, are done: members read their pieces in
+"Pult", admins set readers, managers and the sound, and managers set up their current folders
+in Pult.
 
-Goal of step 2: everything X-Satz needs is set in Nextcloud. Admins choose readers, managers
-and the sound; managers add their current folders and set up their sections, groups, names,
-design and tags in Pult. Without readers configured, only Nextcloud admins and managers can
-read. The next step builds the container that runs X-Satz with these settings.
+Goal of step 3: a manager builds, distributes and archives the pieces of a current folder from
+the management page. The container `pult_backend` does the work with X-Satz and MuseScore as
+the manager who started the job; distributing and archiving show a preview that the manager
+confirms. A manager uploads the MusicXML of a new piece or of a new version there, and the
+admin uploads the SoundFonts the sound plays.
