@@ -13,6 +13,7 @@ use OCA\XPult\Service\Access;
 use OCA\XPult\Service\Settings;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\IGroup;
 use OCP\IGroupManager;
 use OCP\IUser;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -160,5 +161,25 @@ class AccessTest extends TestCase {
 		$this->rootFolder->expects($this->never())->method('getUserFolder');
 
 		$this->assertSame([], $this->access->workspacesOf($this->user('member1')));
+	}
+
+	public function testReaderCountsTellHowManyReadersSeeEachFolder(): void {
+		$this->settings->method('readUsers')->willReturn(['member3']);
+		$this->settings->method('readGroups')->willReturn(['members']);
+		$group = $this->createMock(IGroup::class);
+		$group->method('getUsers')->willReturn([$this->user('member1'), $this->user('member2'), $this->user('member3')]);
+		$this->groupManager->method('get')->with('members')->willReturn($group);
+		// member1 sees folder 11, nobody sees folder 12.
+		$this->rootFolder->method('getUserFolder')->willReturnCallback(function (string $uid): Folder {
+			$folder = $this->createMock(Folder::class);
+			$folder->method('getFirstNodeById')->willReturnCallback(
+				fn (int $id) => $uid === 'member1' && $id === 11 ? $this->createMock(Folder::class) : null);
+			return $folder;
+		});
+
+		$this->assertSame([
+			'11' => ['seeing' => 1, 'total' => 3],
+			'12' => ['seeing' => 0, 'total' => 3],
+		], $this->access->readerCounts([11, 12]));
 	}
 }

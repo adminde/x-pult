@@ -55,7 +55,10 @@ class WorkspaceController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/api/workspaces')]
 	public function index(): JSONResponse {
 		$user = $this->userSession->getUser();
-		return new JSONResponse(['workspaces' => $user === null ? [] : $this->access->workspacesOf($user)]);
+		if ($user === null || !$this->access->isManager($user)) {
+			return $this->forbidden();
+		}
+		return new JSONResponse(['workspaces' => $this->access->workspacesOf($user)]);
 	}
 
 	/**
@@ -204,7 +207,8 @@ class WorkspaceController extends Controller {
 
 	/**
 	 * What the page shows: the settings, the folders they name as the manager sees them
-	 * (null for one the manager does not see), the pictures and the pieces.
+	 * (null for one the manager does not see), the pictures, how many readers see each section
+	 * folder and the pieces.
 	 *
 	 * @param array{archiveFolder: ?int, sections: list<array{fileId: int, ...}>, ...} $document
 	 * @return array<string, mixed>
@@ -220,6 +224,7 @@ class WorkspaceController extends Controller {
 			'document' => $document,
 			'folders' => (object)$folders,
 			'pictures' => ['logo' => $this->themeFiles->has($id, 'logo'), 'cover' => $this->themeFiles->has($id, 'cover')],
+			'readers' => (object)$this->access->readerCounts(array_column($document['sections'], 'fileId')),
 			'pieces' => $this->catalog->subfolders($user->getUID(), $id),
 		];
 	}

@@ -165,4 +165,11 @@ class WorkspaceControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->remove(41)->getStatus());
 	}
+
+	public function testReaderMayNotListCurrentFolders(): void {
+		$this->access->method('isManager')->willReturn(false);
+		$this->access->expects($this->never())->method('workspacesOf');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $this->controller->index()->getStatus());
+	}
 }

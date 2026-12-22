@@ -83,6 +83,37 @@ class Access {
 	}
 
 	/**
+	 * How many of the readers see each folder, so that a manager notices a section folder the
+	 * readers it is meant for cannot open. Admins are not counted; they see the pieces only
+	 * when they are readers too.
+	 *
+	 * @param list<int> $fileIds
+	 * @return array<string, array{seeing: int, total: int}> by file id
+	 */
+	public function readerCounts(array $fileIds): array {
+		$readers = $this->settings->readUsers();
+		foreach ($this->settings->readGroups() as $gid) {
+			foreach ($this->groupManager->get($gid)?->getUsers() ?? [] as $user) {
+				$readers[] = $user->getUID();
+			}
+		}
+		$readers = array_values(array_unique($readers));
+		$counts = [];
+		foreach ($fileIds as $fileId) {
+			$counts[(string)$fileId] = ['seeing' => 0, 'total' => count($readers)];
+		}
+		foreach ($readers as $uid) {
+			$userFolder = $this->rootFolder->getUserFolder($uid);
+			foreach ($fileIds as $fileId) {
+				if ($userFolder->getFirstNodeById($fileId) instanceof Folder) {
+					$counts[(string)$fileId]['seeing']++;
+				}
+			}
+		}
+		return $counts;
+	}
+
+	/**
 	 * @param list<string> $users
 	 * @param list<string> $groups
 	 */
