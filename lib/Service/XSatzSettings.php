@@ -10,9 +10,11 @@ declare(strict_types=1);
 namespace OCA\XPult\Service;
 
 /**
- * The settings of one current folder in the shape xsatz.config.settings_from_dict takes: the
- * tables of x-satz.conf as nested dicts, the sound of the instance merged with the rest of the
- * folder. Empty values are left out, so that X-Satz uses its own defaults.
+ * The settings of one current folder as JSON in the shape xsatz.config.settings_from_dict
+ * takes: the tables of x-satz.conf as nested objects, the sound of the instance merged with
+ * the rest of the folder. Empty values are left out, so that X-Satz uses its own defaults.
+ * Every table is built as an object, because PHP encodes an empty or numbered array as a list,
+ * which X-Satz refuses where it reads a table.
  *
  * Paths are not in it: the container resolves the folder ids as the manager who started the
  * job and adds path to every section, logo_path and cover_path itself.
@@ -26,10 +28,7 @@ class XSatzSettings {
 	) {
 	}
 
-	/**
-	 * @return array<string, mixed>
-	 */
-	public function of(int $fileId): array {
+	public function json(int $fileId): string {
 		$document = $this->workspaces->get($fileId);
 		$data = [];
 		if ($document['theme']['color'] !== '') {
@@ -40,14 +39,18 @@ class XSatzSettings {
 		if ($audio !== []) {
 			$data['audio'] = $audio;
 		}
+		$groups = [];
 		foreach ($document['groups'] as $group) {
-			$data['groups'][$group['name']] = ['parts' => $group['parts']];
+			$groups[$group['name']] = (object)['parts' => $group['parts']];
+		}
+		if ($groups !== []) {
+			$data['groups'] = (object)$groups;
 		}
 		$distribute = $this->distribute($document);
 		if ($distribute !== []) {
 			$data['distribute'] = $distribute;
 		}
-		return $data;
+		return json_encode($data, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
 	}
 
 	/**
@@ -70,7 +73,7 @@ class XSatzSettings {
 			self::put($transpose, explode('.', (string)$row['sound']), $row['semitones']);
 		}
 		if ($transpose !== []) {
-			$audio['transpose'] = $transpose;
+			$audio['transpose'] = self::tables($transpose);
 		}
 		$sounds = [];
 		foreach ((array)($sound['sounds'] ?? []) as $row) {
@@ -80,7 +83,7 @@ class XSatzSettings {
 			$sounds['parts'][(string)$row['part']] = self::values($row);
 		}
 		if ($sounds !== []) {
-			$audio['sounds'] = $sounds;
+			$audio['sounds'] = self::tables($sounds);
 		}
 		$names = ['album' => 'album', 'artist' => 'artist', 'albumArtist' => 'album_artist', 'genre' => 'genre'];
 		$tagTable = [];
@@ -109,6 +112,7 @@ class XSatzSettings {
 				$distribute[$name] = $value;
 			}
 		}
+		$sections = [];
 		foreach ($document['sections'] as $section) {
 			$entry = [];
 			foreach (['parts', 'files', 'groups'] as $key) {
@@ -120,10 +124,17 @@ class XSatzSettings {
 			if (!$section['flat']) {
 				$entry['flat'] = false;
 			}
-			$distribute['sections'][$section['name']] = $entry;
+			$sections[$section['name']] = (object)$entry;
 		}
-		foreach ($document['missing'] as $missing) {
-			$distribute['missing'][$missing['part']][$missing['section']] = $missing['reader'];
+		if ($sections !== []) {
+			$distribute['sections'] = (object)$sections;
+		}
+		$missing = [];
+		foreach ($document['missing'] as $row) {
+			$missing[$row['part']][$row['section']] = $row['reader'];
+		}
+		if ($missing !== []) {
+			$distribute['missing'] = self::tables($missing);
 		}
 		return $distribute;
 	}
@@ -142,6 +153,16 @@ class XSatzSettings {
 			}
 		}
 		return $values;
+	}
+
+	/**
+	 * The nested arrays of a tree of tables as objects. Only for trees without lists, such as
+	 * the transpositions and the sounds.
+	 *
+	 * @param array<array-key, mixed> $table
+	 */
+	private static function tables(array $table): object {
+		return (object)array_map(fn (mixed $value) => is_array($value) ? self::tables($value) : $value, $table);
 	}
 
 	/**

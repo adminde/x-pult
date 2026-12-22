@@ -134,4 +134,15 @@ class SoundValidatorTest extends TestCase {
 		$this->expectException(InvalidSettings::class);
 		$this->validator->validate(['sounds' => [['sound' => 'parts.trumpet', 'soundfont' => 'SF']]]);
 	}
+
+	public function testRejectsASoundNamedLikeOneOfItsValues(): void {
+		// brass.bank would be read as the bank of brass.
+		$this->expectExceptionMessage('brass.bank is no instrument sound such as brass.trumpet');
+		$this->validator->validate(['transpose' => [['sound' => 'brass.bank', 'semitones' => -2]]]);
+	}
+
+	public function testRejectsAPartSoundWithoutAnyValue(): void {
+		$this->expectExceptionMessage('The sound of Trumpet 3 needs at least one value');
+		$this->validator->validate(['partSounds' => [['part' => 'Trumpet 3']]]);
+	}
 }

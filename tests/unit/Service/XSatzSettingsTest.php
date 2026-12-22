@@ -27,7 +27,18 @@ class XSatzSettingsTest extends TestCase {
 		$settings->method('sound')->willReturn((new SoundValidator($fields))->validate($sound));
 		$workspaces = $this->createMock(Workspaces::class);
 		$workspaces->method('get')->with(41)->willReturn((new WorkspaceValidator($fields))->validate($document));
-		return (new XSatzSettings($settings, $workspaces))->of(41);
+		return json_decode((new XSatzSettings($settings, $workspaces))->json(41), true, flags: JSON_THROW_ON_ERROR);
+	}
+
+	private function json(array $document, array $sound = []): string {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnCallback(fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
+		$fields = new Fields($l10n);
+		$settings = $this->createMock(Settings::class);
+		$settings->method('sound')->willReturn((new SoundValidator($fields))->validate($sound));
+		$workspaces = $this->createMock(Workspaces::class);
+		$workspaces->method('get')->willReturn((new WorkspaceValidator($fields))->validate($document));
+		return (new XSatzSettings($settings, $workspaces))->json(41);
 	}
 
 	/**
@@ -89,5 +100,20 @@ class XSatzSettingsTest extends TestCase {
 
 		$this->assertSame(['color' => '#0082c9'], $settings['theme']);
 		$this->assertSame(['brass' => ['soundfont' => 'SF', 'swell' => 0.5, 'tuba' => ['soundfont' => 'SF', 'program' => 34]]], $settings['audio']['sounds']);
+	}
+
+	public function testTablesStayTablesInTheJson(): void {
+		// settings_from_dict refuses a list where it reads a table, and PHP encodes an empty or
+		// numbered array as a list.
+		$json = $this->json([
+			'sections' => [['fileId' => 11, 'name' => '0']],
+			'groups' => [['name' => '0', 'parts' => ['Trumpet 1']]],
+			'missing' => [['part' => '1', 'section' => '0', 'reader' => 'Trumpet 1']],
+		], ['partSounds' => [['part' => '0', 'program' => 28]]]);
+
+		$this->assertStringContainsString('"sections":{"0":{}}', $json);
+		$this->assertStringContainsString('"groups":{"0":{"parts":["Trumpet 1"]}}', $json);
+		$this->assertStringContainsString('"missing":{"1":{"0":"Trumpet 1"}}', $json);
+		$this->assertStringContainsString('"parts":{"0":{"program":28}}', $json);
 	}
 }

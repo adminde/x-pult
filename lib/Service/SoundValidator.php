@@ -26,6 +26,7 @@ class SoundValidator {
 	// The key and dynamic X-Satz plays the count-in with when none is set (STICKS in sounds.py).
 	private const COUNT_IN_KEY = 31;
 	private const COUNT_IN_DYNAMIC = 'f';
+	private const VALUE_KEYS = ['soundfont', 'bank', 'program', 'swell', 'fade_in'];
 	private const SOUND_ID = '/^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/';
 
 	public function __construct(
@@ -119,7 +120,11 @@ class SoundValidator {
 			$row = $f->table($row, $f->label('Sounds of parts'));
 			$part = $f->text($row['part'] ?? null, $f->label('Part'));
 			$soundfont = $f->optionalText($row['soundfont'] ?? null, $f->label('SoundFont of %s', $part));
-			$rows[] = ['part' => $part, 'soundfont' => $soundfont !== '' ? $soundfont : null] + $this->values($row, $part);
+			$sound = ['part' => $part, 'soundfont' => $soundfont !== '' ? $soundfont : null] + $this->values($row, $part);
+			if (array_filter($sound, fn (mixed $value) => $value === null) === array_diff_key($sound, ['part' => true])) {
+				$f->fail('The sound of %s needs at least one value', [$part]);
+			}
+			$rows[] = $sound;
 		}
 		$this->once(array_column($rows, 'part'), $f->label('Sounds of parts'));
 		return $rows;
@@ -147,8 +152,10 @@ class SoundValidator {
 		if (preg_match(self::SOUND_ID, $sound) !== 1) {
 			$f->fail('%s is no instrument sound such as brass.trumpet', [$sound]);
 		}
-		// X-Satz keeps the sounds of single parts under sounds.parts.
-		if ($sound === 'parts' || str_starts_with($sound, 'parts.')) {
+		// X-Satz keeps the sounds of single parts under sounds.parts and reads the values of a
+		// sound from the same table as the sounds of its members.
+		$segments = explode('.', $sound);
+		if ($segments[0] === 'parts' || array_intersect($segments, self::VALUE_KEYS) !== []) {
 			$f->fail('%s is no instrument sound such as brass.trumpet', [$sound]);
 		}
 		return $sound;
