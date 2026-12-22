@@ -30,6 +30,8 @@ POLL_SECONDS = 3
 # After an error in the conversation with Pult, such as while Nextcloud restarts. Right after a
 # deploy AppAPI refuses the container for a few seconds, until it has enabled the app.
 RETRY_SECONDS = 10
+# A job whose end never reaches Pult stays running there until the container restarts.
+FINISH_TRIES = 5
 
 Action = Callable[[dict, Settings, Remote, Path, Log], Awaitable[dict]]
 ACTIONS: dict[str, Action] = {"build": build, "distribute": distribute, "archive": archive, "check": check_all}
@@ -57,11 +59,29 @@ async def handle(system: AsyncNextcloudApp, job: dict) -> None:
     async def progress(text: str) -> None:
         await system.ocs("POST", f"{BASE}/jobs/{job['id']}/progress", json={"text": text})
 
-    nc = AsyncNextcloudApp()
-    await nc.set_user(job["user"])
     log = Log(progress)
-    state, result = await run(job, Remote(nc), log)
-    await system.ocs("POST", f"{BASE}/jobs/{job['id']}/finish", json={"state": state, "log": log.text, "result": result})
+    try:
+        nc = AsyncNextcloudApp()
+        await nc.set_user(job["user"])
+    except Exception as exc:  # noqa: BLE001 - the job fails, the worker goes on
+        await log.line(f"The container cannot act as {job['user']}: {exc}")
+        state, result = "failed", None
+    else:
+        state, result = await run(job, Remote(nc), log)
+    await finish(system, job, state, log, result)
+
+
+async def finish(system: AsyncNextcloudApp, job: dict, state: str, log: Log, result: dict | None,
+                 delay: float = RETRY_SECONDS) -> None:
+    """Tells Pult how ``job`` ended, again a few times when Pult does not answer."""
+    for attempt in range(1, FINISH_TRIES + 1):
+        try:
+            await system.ocs("POST", f"{BASE}/jobs/{job['id']}/finish", json={"state": state, "log": log.text, "result": result})
+            return
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("the end of job %s did not reach Pult (%s of %s): %s", job["id"], attempt, FINISH_TRIES, exc)
+            if attempt < FINISH_TRIES:
+                await asyncio.sleep(delay)
 
 
 async def work() -> None:

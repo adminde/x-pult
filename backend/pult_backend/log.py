@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable
+
+logger = logging.getLogger(__name__)
 
 
 class Log:
@@ -14,8 +17,15 @@ class Log:
 
     async def line(self, text: str) -> None:
         self.lines.append(text)
-        if self._progress is not None:
+        if self._progress is None:
+            return
+        # The progress only shows the page how far a job is; the whole log reaches Pult when
+        # the job ends, so a progress that fails, such as while Nextcloud restarts, must not
+        # end the job.
+        try:
             await self._progress(text)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("progress did not reach Pult: %s", exc)
 
     @property
     def text(self) -> str:

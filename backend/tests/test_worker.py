@@ -10,7 +10,8 @@ from pult_backend.build import BuildFailed, find_source, target_of
 from pult_backend.log import Log
 from pult_backend.remote import Remote
 from pult_backend.settings import settings_of
-from pult_backend.worker import run
+from pult_backend.remote import BASE
+from pult_backend.worker import FINISH_TRIES, finish, run
 from xsatz.files import Entry
 
 P = PurePosixPath
@@ -143,3 +144,44 @@ def test_a_finished_action_gives_its_result_and_its_work_folder_is_removed():
 
     assert (state, result, lines) == ("done", {"files": ["/Current/Etude/Sheets/Etude.pdf"]}, ["Wrote 1 files"])
     assert not folders[0].exists()
+
+
+def test_a_progress_that_does_not_reach_pult_leaves_the_line_in_the_log():
+    async def unreachable(text):
+        raise ConnectionError("Nextcloud restarts")
+
+    log = Log(unreachable)
+    asyncio.run(log.line("Set the score"))
+
+    assert log.text == "Set the score"
+
+
+class System:
+    """Pult as the worker reaches it, failing the first ``failures`` calls."""
+
+    def __init__(self, failures: int) -> None:
+        self.failures = failures
+        self.calls: list[tuple] = []
+
+    async def ocs(self, method, path, json=None):
+        self.calls.append((method, path, json))
+        if len(self.calls) <= self.failures:
+            raise ConnectionError("Nextcloud restarts")
+        return []
+
+
+def test_the_end_of_a_job_reaches_pult_even_when_it_fails_at_first():
+    system = System(failures=2)
+
+    asyncio.run(finish(system, job(), "done", Log(), {"files": []}, delay=0))
+
+    assert len(system.calls) == 3
+    assert system.calls[-1] == ("POST", f"{BASE}/jobs/7/finish", {"state": "done", "log": "", "result": {"files": []}})
+
+
+def test_the_worker_gives_up_the_end_of_a_job_after_some_tries():
+    system = System(failures=100)
+
+    asyncio.run(finish(system, job(), "failed", Log(), None, delay=0))
+
+    assert len(system.calls) == FINISH_TRIES
