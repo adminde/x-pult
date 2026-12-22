@@ -52,8 +52,14 @@ class Scores {
 		}
 		try {
 			$piece = $folder->newFolder($name);
+		} catch (NotPermittedException) {
+			$this->fields->fail('You may not write to the current folder');
+		}
+		try {
 			$this->targetFolder($piece, $workspace)->newFile("$name.$extension", $data);
 		} catch (NotPermittedException) {
+			// An empty folder left behind would refuse the next try as a piece that exists.
+			$piece->delete();
 			$this->fields->fail('You may not write to the current folder');
 		}
 	}

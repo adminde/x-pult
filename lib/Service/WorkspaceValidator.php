@@ -109,9 +109,14 @@ class WorkspaceValidator {
 			}
 			return $text;
 		};
+		$musicxmlPath = $word('musicxmlPath', $f->label('Folder for MusicXML'));
+		// One folder inside the folder of the piece, which only Pult and the container read;
+		// . and .. would name the piece or the current folder instead.
+		if (str_starts_with($musicxmlPath, '.')) {
+			$f->fail('%s must not start with a dot', [$f->label('Folder for MusicXML')]);
+		}
 		return [
-			// One folder inside the folder of the piece, only Pult and the container read it.
-			'musicxmlPath' => $word('musicxmlPath', $f->label('Folder for MusicXML')),
+			'musicxmlPath' => $musicxmlPath,
 			'pdfPath' => $folder('pdfPath', $f->label('Folder for PDFs')),
 			'audioPath' => $folder('audioPath', $f->label('Folder for audio')),
 			'videoPath' => $folder('videoPath', $f->label('Folder for videos')),

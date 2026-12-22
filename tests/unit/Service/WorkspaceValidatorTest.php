@@ -13,6 +13,7 @@ use OCA\XPult\Service\Fields;
 use OCA\XPult\Service\InvalidSettings;
 use OCA\XPult\Service\WorkspaceValidator;
 use OCP\IL10N;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class WorkspaceValidatorTest extends TestCase {
@@ -126,6 +127,23 @@ class WorkspaceValidatorTest extends TestCase {
 
 		$this->expectException(InvalidSettings::class);
 		$this->expectExceptionMessage('Folder for MusicXML');
+		$this->validator->validate($document);
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function dotFolders(): array {
+		return ['this folder' => ['.'], 'the folder above' => ['..'], 'a hidden folder' => ['.data']];
+	}
+
+	#[DataProvider('dotFolders')]
+	public function testTheFolderForMusicXmlIsNoDotFolder(string $folder): void {
+		$document = self::exampleDocument();
+		$document['names']['musicxmlPath'] = $folder;
+
+		$this->expectException(InvalidSettings::class);
+		$this->expectExceptionMessage('Folder for MusicXML must not start with a dot');
 		$this->validator->validate($document);
 	}
 
