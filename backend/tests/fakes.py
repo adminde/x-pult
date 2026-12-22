@@ -56,6 +56,23 @@ class Files:
             self.tree.setdefault("/".join(parts[:end]), None)
 
 
+    async def copy(self, source: str, target: str, overwrite: bool = False) -> None:
+        self.calls.append(("copy", source, target))
+        self.tree[target.strip("/")] = self.tree[source.strip("/")]
+
+    async def move(self, source: str, target: str, overwrite: bool = False) -> None:
+        self.calls.append(("move", source, target))
+        source, target = source.strip("/"), target.strip("/")
+        for path in [p for p in self.tree if p == source or p.startswith(source + "/")]:
+            self.tree[target + path[len(source) :]] = self.tree.pop(path)
+
+    async def delete(self, path: str, not_fail: bool = False) -> None:
+        self.calls.append(("delete", path))
+        path = path.strip("/")
+        for inner in [p for p in self.tree if p == path or p.startswith(path + "/")]:
+            del self.tree[inner]
+
+
 class Nextcloud:
     def __init__(self, tree: dict[str, bytes | None]) -> None:
         self.files = Files(tree)
