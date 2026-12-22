@@ -33,6 +33,11 @@ class AccessTest extends TestCase {
 		$this->access = new Access($this->settings, $this->groupManager, $this->rootFolder);
 	}
 
+	private function userFolder(): Folder&MockObject {
+		// Nextcloud 36 declares getUserFolder() to return IUserFolder, which 35 does not have.
+		return $this->createMock(interface_exists('OCP\\Files\\IUserFolder') ? 'OCP\\Files\\IUserFolder' : Folder::class);
+	}
+
 	private function user(string $uid): IUser {
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn($uid);
@@ -143,7 +148,7 @@ class AccessTest extends TestCase {
 		$folder = $this->createMock(Folder::class);
 		$folder->method('getName')->willReturn('Current');
 		$folder->method('getPath')->willReturn('/manager1/files/Band/Current');
-		$userFolder = $this->createMock(Folder::class);
+		$userFolder = $this->userFolder();
 		$userFolder->method('getFirstNodeById')->willReturnMap([[41, $folder], [42, null]]);
 		$userFolder->method('getRelativePath')->willReturn('/Band/Current');
 		$this->rootFolder->method('getUserFolder')->with('manager1')->willReturn($userFolder);
@@ -171,7 +176,7 @@ class AccessTest extends TestCase {
 		$this->groupManager->method('get')->with('members')->willReturn($group);
 		// member1 sees folder 11, nobody sees folder 12.
 		$this->rootFolder->method('getUserFolder')->willReturnCallback(function (string $uid): Folder {
-			$folder = $this->createMock(Folder::class);
+			$folder = $this->userFolder();
 			$folder->method('getFirstNodeById')->willReturnCallback(
 				fn (int $id) => $uid === 'member1' && $id === 11 ? $this->createMock(Folder::class) : null);
 			return $folder;
@@ -184,7 +189,7 @@ class AccessTest extends TestCase {
 	}
 
 	public function testTheTopOfTheOwnFilesIsNoFolderToChoose(): void {
-		$userFolder = $this->createMock(Folder::class);
+		$userFolder = $this->userFolder();
 		$userFolder->method('getId')->willReturn(7);
 		$userFolder->method('getFirstNodeById')->willReturnCallback(fn (int $id) => $id === 7 ? $userFolder : $this->createMock(Folder::class));
 		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
