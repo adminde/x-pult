@@ -4,14 +4,28 @@
  */
 
 import { expect, type Page, test } from '@playwright/test'
-import { login } from './helpers'
+import { api, asUser, login } from './helpers'
 
-// OC is a global Nextcloud injects into every page; it has no TypeScript declaration.
-declare const OC: { generateUrl: (path: string) => string, requestToken: string }
-
-// The tests change the settings of the current folder Sections and end with them as
-// dev/seed.py writes them.
+// The tests change the settings of the current folder Sections; the hooks put back what was
+// there, also when a test fails.
 test.describe.configure({ mode: 'serial' })
+
+let sectionsId: number
+let saved: unknown
+
+test.beforeAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'manager', async (page) => {
+		const { data } = await api(page, 'GET', '/apps/pult/api/workspaces')
+		sectionsId = data.workspaces.find((workspace: { name: string }) => workspace.name === 'Sections').fileId
+		saved = (await api(page, 'GET', `/apps/pult/api/workspaces/${sectionsId}`)).data.document
+	})
+})
+
+test.afterAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'manager', async (page) => {
+		expect((await api(page, 'PUT', `/apps/pult/api/workspaces/${sectionsId}`, { document: saved })).status).toBe(200)
+	})
+})
 
 async function openSections(page: Page): Promise<void> {
 	await login(page, 'manager')
@@ -29,10 +43,7 @@ test('a member has no management', async ({ page }) => {
 	await page.goto('apps/pult/')
 	await expect(page.getByRole('link', { name: 'Trumpet 1' })).toBeVisible()
 	await expect(page.getByText('Management')).toHaveCount(0)
-	const status = await page.evaluate(async () => (await fetch(OC.generateUrl('/apps/pult/api/workspaces'), {
-		headers: { requesttoken: OC.requestToken },
-	})).status)
-	expect(status).toBe(403)
+	expect((await api(page, 'GET', '/apps/pult/api/workspaces')).status).toBe(403)
 })
 
 test('the manager sees which section folders the readers can open', async ({ page }) => {
@@ -82,17 +93,25 @@ test('a group named like the score is refused with a message', async ({ page }) 
 	await expect(page.getByText(/score.*Score name|Score name.*score/i).first()).toBeVisible()
 })
 
-test('the settings of the current folder end as the seed wrote them', async ({ page }) => {
+test('a renamed section shows its new name in the navigation at once', async ({ page }) => {
 	await openSections(page)
-	const trumpet = page.getByTestId('section-1')
-	await trumpet.getByRole('button', { name: /^Deselect / }).click()
-	await trumpet.getByRole('checkbox', { name: 'Full score' }).uncheck({ force: true })
-	await page.getByRole('button', { name: 'Remove group 1' }).click()
-	await page.getByLabel('Score name').fill('')
-	await page.getByLabel('Folder for PDFs').fill('')
-	await page.getByLabel('Accent colour').fill('')
+	await page.getByRole('group', { name: 'Flutes' }).getByLabel('Name').fill('Piccolos')
 	await save(page)
-	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
+	await expect(page.getByRole('link', { name: 'Piccolos' })).toBeVisible()
+})
+
+test('a bookmark of a folder that is no current folder leads to the sections', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/#/manage/999999')
+	await expect(page).toHaveURL(/#\/\d+$/)
+	await expect(page.getByTestId('section-1')).toHaveCount(0)
+})
+
+test('the settings of the instance stay the admins\' own', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	expect((await api(page, 'PUT', '/apps/pult/api/settings', { readGroups: ['members'] })).status).toBe(403)
+	expect((await api(page, 'GET', '/apps/pult/api/settings/principals?search=a')).status).toBe(403)
 })
 
 test('the manager adds a folder of their own as current folder and ends it again', async ({ page }) => {

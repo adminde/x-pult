@@ -45,9 +45,11 @@
 		</p>
 
 		<div class="section-card__kinds" role="group" :aria-label="t('pult', 'Files')">
+			<!-- The last kind cannot be taken away: no kinds at all means the default kinds. -->
 			<NcCheckboxRadioSwitch v-for="kind in KINDS"
 				:key="kind.id"
 				:model-value="files.includes(kind.id)"
+				:disabled="files.length === 1 && files.includes(kind.id)"
 				@update:model-value="toggle(kind.id, $event)">
 				{{ kind.label }}
 			</NcCheckboxRadioSwitch>

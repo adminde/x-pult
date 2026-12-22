@@ -35,6 +35,7 @@
 				<ManageView v-if="currentWorkspace"
 					:key="`manage-${currentWorkspace.fileId}`"
 					:workspace="currentWorkspace"
+					@saved="reloadSections"
 					@ended="onEnded" />
 
 				<NcLoadingIcon v-else-if="loading" :size="44" />
@@ -163,10 +164,23 @@ async function openSection(id) {
 	await loadPieces(id)
 }
 
+// A bookmark of a folder that is no longer current, or not the user's to manage, leads to
+// the first section instead of an empty page.
+function leaveUnknownWorkspace() {
+	manageId.value = null
+	window.history.replaceState(null, '', sections.value[0] ? `#/${sections.value[0].id}` : '#/')
+}
+
 async function onHashChange() {
 	const { manage, section, piece } = parseHash()
 	if (manage !== null) {
 		manageId.value = manage
+		if (!currentWorkspace.value) {
+			leaveUnknownWorkspace()
+			if (sections.value[0]) {
+				await openSection(sections.value[0].id)
+			}
+		}
 		return
 	}
 	manageId.value = null
@@ -194,11 +208,19 @@ async function addCurrentFolder() {
 	}
 }
 
+// What a manager changes in a current folder changes the sections in the navigation too.
+async function reloadSections() {
+	try {
+		sections.value = await fetchSections()
+	} catch {
+		showError(t('pult', 'The sections could not be loaded'))
+	}
+}
+
 async function onEnded(remaining) {
 	workspaces.value = remaining
 	manageId.value = null
-	// The sections of the ended folder are gone from the navigation as well.
-	sections.value = await fetchSections()
+	await reloadSections()
 	window.location.hash = sections.value[0] ? `#/${sections.value[0].id}` : ''
 }
 
@@ -211,8 +233,11 @@ onMounted(async () => {
 	}
 	if (parseHash().manage !== null) {
 		manageId.value = parseHash().manage
-		loading.value = false
-		return
+		if (currentWorkspace.value) {
+			loading.value = false
+			return
+		}
+		leaveUnknownWorkspace()
 	}
 	const visible = (id) => sections.value.some((section) => section.id === id)
 	const fromHash = parseHash().section

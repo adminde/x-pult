@@ -193,7 +193,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -212,7 +212,7 @@ const props = defineProps({
 	// { fileId, name, path } of the current folder.
 	workspace: { type: Object, required: true },
 })
-const emit = defineEmits(['ended'])
+const emit = defineEmits(['ended', 'saved'])
 
 const document = ref(null)
 const folders = ref({})
@@ -264,6 +264,7 @@ async function save() {
 	try {
 		apply(await saveWorkspace(props.workspace.fileId, document.value))
 		showSuccess(t('pult', 'Settings saved'))
+		emit('saved')
 	} catch (error) {
 		showError(error.response?.data?.message ?? t('pult', 'Settings could not be saved'))
 	} finally {
@@ -273,7 +274,11 @@ async function save() {
 
 async function end() {
 	// eslint-disable-next-line no-alert
-	if (!window.confirm(t('pult', 'End {name} as current folder? Its settings and pictures are deleted, its files stay where they are.', { name: props.workspace.name }))) {
+	const question = n('pult',
+		'End {name} as current folder? Its settings and pictures are deleted, and the members no longer see its section. Its files stay where they are.',
+		'End {name} as current folder? Its settings and pictures are deleted, and the members no longer see its %n sections. Its files stay where they are.',
+		document.value.sections.length, { name: props.workspace.name })
+	if (!window.confirm(question)) {
 		return
 	}
 	try {

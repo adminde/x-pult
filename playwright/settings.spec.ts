@@ -4,11 +4,18 @@
  */
 
 import { expect, type Locator, type Page, test } from '@playwright/test'
-import { login } from './helpers'
+import { api, asUser, login } from './helpers'
 
-// The tests change the stored settings and end with readers and managers as dev/seed.py
-// writes them.
+// The tests change the stored settings; the hook puts back the readers and managers of
+// dev/seed.py and no sound, also when a test fails.
 test.describe.configure({ mode: 'serial' })
+
+test.afterAll(async ({ browser }, testInfo) => {
+	await asUser(browser, testInfo, 'admin', async (page) => {
+		const seeded = { readGroups: ['members'], readUsers: [], manageGroups: [], manageUsers: ['manager'], sound: null }
+		expect((await api(page, 'PUT', '/apps/pult/api/settings', seeded)).status).toBe(200)
+	})
+})
 
 async function clear(form: Locator): Promise<void> {
 	for (const name of [/^Deselect /, /^Remove row /]) {
@@ -71,18 +78,4 @@ test('a swell of 1 is refused with a message', async ({ page }) => {
 	await form.getByRole('button', { name: 'Save' }).click()
 
 	await expect(page.getByText('Swell of brass.tuba must lie between 0 and 1')).toBeVisible()
-})
-
-test('the admin page ends with the readers and managers of the seed and no sound', async ({ page }) => {
-	await login(page, 'admin')
-	await page.goto('settings/admin/pult')
-	const form = page.locator('#pult_admin_root')
-	await clear(form)
-	await form.getByLabel('Softer (dB)').fill('')
-	await form.getByLabel('Count-in dynamic').selectOption('')
-	await choose(page, form, 'Groups and people who may read', 'members', 'members (group)')
-	await choose(page, form, 'Groups and people who may manage', 'manager', 'manager (person)')
-
-	await form.getByRole('button', { name: 'Save' }).click()
-	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
 })

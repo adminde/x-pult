@@ -13,7 +13,8 @@
 "Pult" lists every piece of the section folders a member can see, without folders, and
 shows each piece on one page: its PDFs to read and its recordings to play.
 
-Nextcloud admins choose the section folders and who may read the page.
+Nextcloud admins choose who may read and who may manage. Managers add the folders of the
+current pieces and set up their sections in Pult.
 ]]></description>
 	<version>1.1.0</version>
 	<licence>agpl</licence>

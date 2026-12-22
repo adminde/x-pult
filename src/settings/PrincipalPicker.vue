@@ -31,9 +31,11 @@ const props = defineProps({
 })
 const emit = defineEmits(['update:groups', 'update:users'])
 
-function option(type, id, name) {
+// vue-select tells options apart by their id, and a group and a person may share one, such
+// as the group and the user admin. So the id carries the type, and the principal is apart.
+function option(type, principal, name) {
 	const kind = type === 'group' ? t('pult', 'group') : t('pult', 'person')
-	return { key: `${type}:${id}`, type, id, label: `${name} (${kind})` }
+	return { id: `${type}:${principal}`, type, principal, label: `${name} (${kind})` }
 }
 
 const chosen = computed({
@@ -42,10 +44,10 @@ const chosen = computed({
 		...props.users.map((id) => option('user', id, props.labels.users[id] ?? id)),
 	],
 	set: (value) => {
-		emit('update:groups', value.filter((entry) => entry.type === 'group').map((entry) => entry.id))
-		emit('update:users', value.filter((entry) => entry.type === 'user').map((entry) => entry.id))
+		emit('update:groups', value.filter((entry) => entry.type === 'group').map((entry) => entry.principal))
+		emit('update:users', value.filter((entry) => entry.type === 'user').map((entry) => entry.principal))
 		for (const entry of value) {
-			props.labels[entry.type === 'group' ? 'groups' : 'users'][entry.id] ??= entry.label.replace(/ \([^)]*\)$/, '')
+			props.labels[entry.type === 'group' ? 'groups' : 'users'][entry.principal] ??= entry.label.replace(/ \([^)]*\)$/, '')
 		}
 	},
 })
