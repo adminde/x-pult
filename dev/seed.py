@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fill the local instance with invented users, section folders and files.
 
-Every name here is invented (ADR 0003). The script only adds what is missing, so running
-it again changes nothing. It needs the instance of dev/compose.yaml up and installed and
-reads its passwords from dev/.env.
+Every name here is invented, because the repository is public and holds no band data. The
+script only adds what is missing, so running it again changes nothing. It needs the instance
+of dev/compose.yaml up and installed and reads its passwords from dev/.env.
 """
 
 from __future__ import annotations

@@ -18,7 +18,8 @@ build:
 
 # Release tarball: the app directory minus everything in .nextcloudignore, with the
 # top-level directory named after the app id (what occ expects). It is not checked against
-# the app store schema, which demands a max-version that ADR 0005 leaves out.
+# the app store schema, which demands a max-version that info.xml leaves out on purpose, so
+# that an upgrade of Nextcloud never disables the app.
 appstore: build
 	rm -rf $(build_dir)/$(app_name)
 	mkdir -p $(build_dir)/artifacts $(build_dir)/$(app_name)

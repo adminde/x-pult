@@ -38,7 +38,7 @@ jobs:
       - name: Gate
         run: python tools/gates/check.py
 
-  # ADR 0005 declares no max-version, so nothing stops the app on the next major version.
+  # info.xml declares no max-version, so nothing stops the app on the next major version.
   # This job checks lib/ and the unit tests against the interfaces of the version in
   # development, so a break shows up before the band's instance upgrades.
   next-nextcloud:

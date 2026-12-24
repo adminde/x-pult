@@ -21,7 +21,8 @@ RUN git init /xsatz && cd /xsatz \
     && test "$(git rev-parse HEAD)" = "${XSATZ_COMMIT}"
 
 FROM ${PYTHON_IMAGE} AS downloads
-# MuseScore Studio 4.7.6 (X-Satz ADR 0008), extracted, so that it runs without FUSE.
+# MuseScore Studio 4.7.6, the version X-Satz is checked with, extracted, so that it runs
+# without FUSE.
 ARG MUSESCORE_URL=https://github.com/musescore/MuseScore/releases/download/v4.7.6/MuseScore-Studio-4.7.6.261022093-x86_64.AppImage
 ARG MUSESCORE_SHA256=5fcbd1f292270eca5c3867d56b767c31a173a155216a415f5caee22553f8e7a6
 ADD --checksum=sha256:${MUSESCORE_SHA256} ${MUSESCORE_URL} /musescore.AppImage

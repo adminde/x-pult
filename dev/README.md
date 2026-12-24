@@ -3,7 +3,7 @@
 A Nextcloud with PostgreSQL in Docker that runs the working tree as the app `pult`, with
 invented users, section folders and files. It listens on <http://localhost:8080> only. Never
 point the app, the tests or the seed at the band's Nextcloud
-([ADR 0003](../docs/adr/0003-public-repository-without-band-data.md)).
+([ADR 0002](../docs/adr/0002-what-the-public-repository-holds.md)).
 
 Commands run from the repository root, in Git Bash on Windows or a shell on Linux and macOS.
 

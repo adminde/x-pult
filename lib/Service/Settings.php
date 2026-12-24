@@ -16,7 +16,7 @@ use OCP\IAppConfig;
  * The settings of the whole instance: who may read, who may manage and the sound, which only
  * Nextcloud admins enter, and the list of current folders, which the managers fill from their
  * own files. Everything else belongs to one current folder (Workspaces). Every value is band
- * specific, so none has a default other than empty (ADR 0003).
+ * specific, so none has a default other than empty.
  *
  * Folders are stored by file id, not by path: a file id survives renaming and moving the
  * folder, and the same id names the folder in the file tree of every user it is shared with,

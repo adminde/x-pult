@@ -3,7 +3,7 @@
 name: Image
 
 # Builds the container of Pult on a release tag and pushes it to the GitHub Container
-# Registry, where AppAPI pulls it from (ADR 0007). The tag has to name the version that both
+# Registry, where AppAPI pulls it from. The tag has to name the version that both
 # info.xml files carry, so that the app and its container are released together.
 # Docker comes with the runner image, so no action beyond checkout is needed.
 

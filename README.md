@@ -47,7 +47,7 @@ Then, as a manager, in Pult under "Management":
    nothing.
 
 Every setting lives in the database of Nextcloud; there is no `x-satz.conf`
-([ADR 0006](docs/adr/0006-settings-in-two-levels-kept-in-nextcloud.md)).
+([ADR 0005](docs/adr/0005-settings-in-two-levels-kept-in-nextcloud.md)).
 
 To update, delete the folder `custom_apps/pult`, unpack the new tarball the same way and
 run `occ upgrade`. The settings stay, they live in the database.
@@ -57,7 +57,7 @@ run `occ upgrade`. The settings stay, they live in the database.
 The container `pult_backend` builds, distributes and archives the pieces; without it the
 pieces panel says so and its buttons stay locked. It runs as an External App through HaRP,
 the deploy daemon of AppAPI that AIO offers
-([ADR 0007](docs/adr/0007-jobs-run-in-a-container-that-acts-as-the-manager.md)).
+([ADR 0004](docs/adr/0004-a-php-app-for-the-pages-a-container-for-the-work.md)).
 
 1. In the AIO interface, enable the community container HaRP and let AIO restart.
 2. Find the name of its daemon, then install the container in the version of the app:

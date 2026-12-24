@@ -42,7 +42,7 @@ the same gate on Linux, where integration, browser and container are "not checke
 ### Always
 
 - Write everything in English: code, comments, tests, docs, commits, branches
-  ([ADR 0002](docs/adr/0002-english-as-the-only-repository-language.md)). German exists only
+  ([ADR 0002](docs/adr/0002-what-the-public-repository-holds.md)). German exists only
   as the translation in `l10n/`.
 - Present a short plan first and wait for the OK. Ask when a source contradicts the task
   instead of deviating silently.
@@ -63,13 +63,15 @@ the same gate on Linux, where integration, browser and container are "not checke
 
 - Committing, pushing, opening a pull request and merging it.
 - Adding, removing or raising a dependency, a container image or a pinned version.
-- Anything that contradicts an ADR. A changed decision gets a new record.
+- Anything that contradicts an ADR. A reversed or replaced decision gets a new record, a
+  refined or extended one an amendment that the maintainer approves
+  ([ADR 0001](docs/adr/0001-record-architecture-decisions.md)).
 
 ### Never
 
 - Put band data into the repository: scores, recordings, the logo, names of pieces, sections,
   parts or people, credentials, or files derived from them
-  ([ADR 0003](docs/adr/0003-public-repository-without-band-data.md)). Seed and test data use
+  ([ADR 0002](docs/adr/0002-what-the-public-repository-holds.md)). Seed and test data use
   invented names only.
 - Develop or test against the band's Nextcloud or its section folders. Development runs only
   against the local instance in `dev/`.
@@ -87,16 +89,22 @@ non obvious context. It must make sense without the session, chat or review that
 it. No work in progress notes, no addressing the user or a reviewer, no change history, no
 TODO or FIXME. Comments and docs are full sentences. If a comment has no real value, delete it.
 
+Name an ADR by its number only in the documentation and in this file, never in code,
+comments, docstrings, tests, configuration or messages, and an ADR of X-Satz never by its
+number ([ADR 0001](docs/adr/0001-record-architecture-decisions.md)). A number means nothing
+to their reader and points to the wrong decision once records are merged. Nor point to a
+decision in words, such as "as decided". State the reason itself instead.
+
 ## Architecture
 
 X-Pult is a Nextcloud PHP app with a Vue frontend
-([ADR 0004](docs/adr/0004-php-app-for-the-pages-exapp-for-the-work.md)). It reads files through
+([ADR 0004](docs/adr/0004-a-php-app-for-the-pages-a-container-for-the-work.md)). It reads files through
 Nextcloud's file API as the logged-in user, so a member sees exactly the section folders that
 are shared with them, under whatever name they gave the share. The settings live in the app
 config, logo, cover and SoundFonts in the app data, and the jobs of the managers in the table
 `pult_jobs`. Admins set who reads,
 who manages and the sound; managers add current folders from their own files and set up
-each of them in Pult ([ADR 0006](docs/adr/0006-settings-in-two-levels-kept-in-nextcloud.md)).
+each of them in Pult ([ADR 0005](docs/adr/0005-settings-in-two-levels-kept-in-nextcloud.md)).
 There is no `x-satz.conf`: `XSatzSettings` hands X-Satz the settings in the shape of its
 `settings_from_dict`.
 
@@ -120,7 +128,7 @@ tools/gates/         # the gate, check.py, and its end-to-end run of the contain
 The container `pult_backend` (a Nextcloud ExApp under `backend/`) runs X-Satz and MuseScore
 to build, distribute and archive pieces. It takes the jobs managers start on the management
 page from Pult and works on the files through WebDAV as the manager who started them
-([ADR 0007](docs/adr/0007-jobs-run-in-a-container-that-acts-as-the-manager.md)). The member
+([ADR 0004](docs/adr/0004-a-php-app-for-the-pages-a-container-for-the-work.md)). The member
 page never depends on it.
 
 ## Current phase: step 3 – the container
