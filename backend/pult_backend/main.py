@@ -38,5 +38,12 @@ def create_app() -> FastAPI:
     return app
 
 
+def main() -> None:
+    # The asyncio loop and not uvloop, which uvicorn takes when it is installed: under uvloop
+    # about one build in five failed with "[Errno 9] Bad file descriptor" while MuseScore ran
+    # in a thread and the worker talked to Nextcloud, and none in twenty without it.
+    run_app(create_app(), log_level="info", loop="asyncio")
+
+
 if __name__ == "__main__":
-    run_app(create_app(), log_level="info")
+    main()
