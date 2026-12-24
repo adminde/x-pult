@@ -99,6 +99,32 @@ class CatalogTest extends TestCase {
 		$this->assertSame(['Full band', 'Trumpet 1'], $this->catalog->partsBelow('admin', $trumpetId));
 	}
 
+	public function testPieceFilesListsTheBuiltFilesOfAPiece(): void {
+		$current = $this->rootFolder->getUserFolder('admin')->get('Current');
+		$piece = $current->newFolder('Catalog test');
+		try {
+			$piece->newFolder('Data')->newFile('Catalog test.musicxml', '<score-partwise/>');
+			$piece->newFolder('Audio')->newFile('Catalog test - Trumpet 1.mp3', 'mp3');
+			$sheets = $piece->newFolder('Sheets');
+			$sheets->newFile('Catalog test - Trumpet 1.pdf', 'pdf');
+			$sheets->newFile('Catalog test.pdf', 'pdf');
+
+			$files = $this->catalog->pieceFiles('manager', $current->getId(), $piece->getId());
+
+			$this->assertSame(['Catalog test.pdf', 'Catalog test - Trumpet 1.pdf', 'Catalog test - Trumpet 1.mp3'], array_column($files, 'name'));
+			$this->assertSame(['pdf', 'pdf', 'audio'], array_column($files, 'kind'));
+			$this->assertSame('/Current/Catalog test/Sheets/Catalog test - Trumpet 1.pdf', $files[1]['path']);
+		} finally {
+			$piece->delete();
+		}
+	}
+
+	public function testPieceFilesIsNullForAFolderOutsideTheCurrentFolder(): void {
+		$current = $this->rootFolder->getUserFolder('admin')->get('Current');
+
+		$this->assertNull($this->catalog->pieceFiles('admin', $current->getId(), $this->percussionId));
+	}
+
 	public function testTheFolderAsTheUserSeesIt(): void {
 		$this->assertSame(['name' => 'My drums', 'path' => '/My drums'], $this->catalog->folderOf('member2', $this->percussionId));
 		$this->assertNull($this->catalog->folderOf('member1', $this->percussionId));
