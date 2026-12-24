@@ -183,3 +183,16 @@ export async function uploadVersion(id, piece, file) {
 	const response = await axios.post(generateUrl('/apps/pult/api/workspaces/{id}/pieces/{piece}', { id, piece }), data)
 	return response.data
 }
+
+/**
+ * The files a build left in a piece of a current folder, shaped like the files of a piece in
+ * a section.
+ *
+ * @param {number} id the current folder
+ * @param {number} piece the folder of the piece
+ * @return {Promise<PieceFile[]>}
+ */
+export async function fetchPieceFiles(id, piece) {
+	const response = await axios.get(generateUrl('/apps/pult/api/workspaces/{id}/pieces/{piece}/files', { id, piece }))
+	return response.data.files
+}

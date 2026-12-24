@@ -29,8 +29,7 @@ test.afterAll(async ({ browser }, testInfo) => {
 
 async function openSections(page: Page): Promise<void> {
 	await login(page, 'manager')
-	await page.goto('apps/pult/')
-	await page.getByRole('link', { name: 'Sections', exact: true }).click()
+	await page.goto(`apps/pult/#/manage/${sectionsId}/settings`)
 	await expect(page.getByTestId('section-1')).toBeVisible()
 }
 
@@ -44,6 +43,43 @@ test('a member has no management', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'Trumpet 1' })).toBeVisible()
 	await expect(page.getByText('Management')).toHaveCount(0)
 	expect((await api(page, 'GET', '/apps/pult/api/workspaces')).status).toBe(403)
+
+	await page.goto('apps/pult/#/manage')
+	await expect(page).toHaveURL(/#\/\d+$/)
+	await expect(page.getByRole('link', { name: 'Trumpet 1' })).toBeVisible()
+})
+
+test('the sidebar of a manager has one entry Management and no folders', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	await expect(page.getByRole('link', { name: 'Management' })).toBeVisible()
+	await expect(page.getByText('Current', { exact: true })).toHaveCount(0)
+	await expect(page.getByRole('link', { name: 'Add folder' })).toHaveCount(0)
+})
+
+test('Management switches the sidebar to the folders and back', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	await page.getByRole('link', { name: 'Management' }).click()
+
+	const navigation = page.getByRole('navigation', { name: 'Management' })
+	await expect(navigation.getByText('Current', { exact: true })).toBeVisible()
+	await expect(navigation.getByRole('link', { name: 'Etude' })).toBeVisible()
+	await expect(navigation.getByRole('link', { name: 'Add folder' })).toBeVisible()
+	// New piece stands right above the settings of its folder.
+	const entries = await navigation.getByRole('link').allInnerTexts()
+	const settings = entries.lastIndexOf('Settings')
+	expect(entries[settings - 1]).toBe('New piece')
+
+	await navigation.getByRole('link', { name: 'Sections', exact: true }).click()
+	await expect(page.getByRole('link', { name: 'Management' })).toBeVisible()
+	await expect(page.getByRole('link', { name: 'Etude' })).toHaveCount(0)
+})
+
+test('an old bookmark of a folder opens its settings', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto(`apps/pult/#/manage/${sectionsId}`)
+	await expect(page.getByTestId('section-1')).toBeVisible()
 })
 
 test('the manager sees which section folders the readers can open', async ({ page }) => {
@@ -97,6 +133,8 @@ test('a renamed section shows its new name in the navigation at once', async ({ 
 	await openSections(page)
 	await page.getByRole('group', { name: 'Flutes' }).getByLabel('Name').fill('Piccolos')
 	await save(page)
+	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
+	await page.getByRole('link', { name: 'Sections', exact: true }).click()
 	await expect(page.getByRole('link', { name: 'Piccolos' })).toBeVisible()
 })
 
@@ -116,18 +154,19 @@ test('the settings of the instance stay the admins\' own', async ({ page }) => {
 
 test('the manager adds a folder of their own as current folder and ends it again', async ({ page }) => {
 	await login(page, 'manager')
-	await page.goto('apps/pult/')
-	await page.getByRole('link', { name: 'Add current folder' }).click()
-	const picker = page.getByRole('dialog', { name: 'Add current folder' })
+	await page.goto('apps/pult/#/manage')
+	await page.getByRole('link', { name: 'Add folder' }).click()
+	const picker = page.getByRole('dialog', { name: 'Add folder' })
 	await picker.getByText('Rehearsals', { exact: true }).click()
 	await picker.getByRole('button', { name: 'Add Rehearsals' }).click()
 
-	await expect(page.getByRole('link', { name: 'Rehearsals' })).toBeVisible()
-	await expect(page).toHaveURL(/#\/manage\/\d+$/)
+	const navigation = page.getByRole('navigation', { name: 'Management' })
+	await expect(navigation.getByText('Rehearsals', { exact: true })).toBeVisible()
+	await expect(page).toHaveURL(/#\/manage\/\d+\/settings$/)
 	await expect(page.getByText('Current folder /Rehearsals.')).toBeVisible()
 
 	page.once('dialog', (dialog) => dialog.accept())
 	await page.getByRole('button', { name: 'End as current folder' }).click()
-	await expect(page.getByRole('link', { name: 'Rehearsals' })).toHaveCount(0)
-	await expect(page.getByRole('link', { name: 'Sections', exact: true })).toBeVisible()
+	await expect(navigation.getByText('Rehearsals', { exact: true })).toHaveCount(0)
+	await expect(page).toHaveURL(/#\/manage$/)
 })

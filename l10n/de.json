@@ -268,7 +268,7 @@
         "Name of the piece": "Name des Stücks",
         "New piece": "Neues Stück",
         "New piece from MusicXML": "Neues Stück aus MusicXML",
-        "New version": "Neue Fassung",
+        "New version": "Neue Version",
         "New version of {piece} uploaded": "Neue Fassung von {piece} hochgeladen",
         "No MusicXML named {name}": "Keine MusicXML namens {name}",
         "No pieces in this folder yet. A piece is a folder in it with a MusicXML named like the folder.": "Noch keine Stücke in diesem Ordner. Ein Stück ist ein Ordner darin mit einer MusicXML, die wie der Ordner heißt.",
@@ -336,7 +336,21 @@
         "The container did not report the end of the job": "Der Container hat das Ende des Auftrags nicht gemeldet",
         "%s may no longer manage this folder": "%s darf diesen Ordner nicht mehr verwalten",
         "The job could not be prepared: %s": "Der Auftrag konnte nicht vorbereitet werden: %s",
-        "The SoundFont could not be stored": "Der SoundFont konnte nicht gespeichert werden"
+        "The SoundFont could not be stored": "Der SoundFont konnte nicht gespeichert werden",
+        "Add folder": "Ordner hinzufügen",
+        "Add a folder whose pieces Pult builds and gives to the sections.": "Füge einen Ordner hinzu, dessen Stücke Pult baut und an die Register verteilt.",
+        "Choose a piece or the settings of a folder": "Wähle ein Stück oder die Einstellungen eines Ordners",
+        "No folders yet": "Noch keine Ordner",
+        "Log": "Protokoll",
+        "Piece not found": "Stück nicht gefunden",
+        "The MusicXML is newer than the files. Build the piece again.": "Die MusicXML ist neuer als die Dateien. Baue das Stück neu.",
+        "The files of the piece could not be loaded": "Die Dateien des Stücks konnten nicht geladen werden",
+        "The folder of the piece holds no MusicXML named {name}.": "Im Ordner des Stücks liegt keine MusicXML namens {name}.",
+        "The last job failed": "Der letzte Auftrag ist fehlgeschlagen",
+        "This piece is no longer in the folder": "Dieses Stück liegt nicht mehr im Ordner",
+        "Upload MusicXML": "MusicXML hochladen",
+        "{action} failed.": "{action} ist fehlgeschlagen.",
+        "Archive piece": "Archivieren"
     },
     "pluralForm": "nplurals=2; plural=(n != 1);"
 }

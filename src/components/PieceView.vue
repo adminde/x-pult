@@ -7,7 +7,7 @@
 		class="piece"
 		:class="{ 'piece--fullscreen': fullscreen }"
 		@play.capture="pauseOthers">
-		<PageHeader class="piece__header" :crumbs="[{ name: sectionName, href: backHref }, { name: piece.name }]">
+		<PageHeader class="piece__header" :crumbs="crumbs ?? [{ name: sectionName, href: backHref }, { name: piece.name }]">
 			<a v-if="selectedPdf"
 				class="piece__open"
 				:href="davUrl(selectedPdf.path)"
@@ -90,6 +90,10 @@ const props = defineProps({
 	piece: { type: Object, required: true },
 	sectionName: { type: String, required: true },
 	backHref: { type: String, required: true },
+	// The path above the sheets, where it is not the section and the piece.
+	crumbs: { type: Array, default: null },
+	// The sheet shown first, where it is not the first one.
+	initialPdfId: { type: Number, default: null },
 })
 
 const pdfs = computed(() => props.piece.files.filter((file) => file.kind === 'pdf'))
@@ -97,7 +101,7 @@ const audios = computed(() => props.piece.files.filter((file) => file.kind === '
 const videos = computed(() => props.piece.files.filter((file) => file.kind === 'video'))
 const midis = computed(() => props.piece.files.filter((file) => file.kind === 'midi'))
 
-const selectedPdfId = ref(null)
+const selectedPdfId = ref(props.initialPdfId)
 const selectedPdf = computed(() => pdfs.value.find((file) => file.fileId === selectedPdfId.value) ?? pdfs.value[0])
 
 const article = ref(null)

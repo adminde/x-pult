@@ -79,3 +79,23 @@ export async function suggestedName(file) {
 		return stem
 	}
 }
+
+/**
+ * The mark of a piece in the navigation: busy while a job of it waits or runs, problem when
+ * the last check or job found problems or failed, ok when it is distributed and nothing
+ * changed since, todo when a step is waiting.
+ *
+ * @param {object} piece from the overview
+ * @param {?object} active the waiting or running job of the piece
+ * @param {?object} last the newest ended job of the piece
+ * @return {'busy'|'problem'|'ok'|'todo'}
+ */
+export function pieceDot(piece, active, last) {
+	if (active) {
+		return 'busy'
+	}
+	if (piece.state === 'problems' || last?.state === 'failed') {
+		return 'problem'
+	}
+	return piece.state === 'distributed' ? 'ok' : 'todo'
+}

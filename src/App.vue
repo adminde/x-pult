@@ -4,26 +4,25 @@
 -->
 <template>
 	<NcContent app-name="pult">
-		<NcAppNavigation :aria-label="t('pult', 'Sections')">
+		<NcAppNavigation :aria-label="manageMode ? t('pult', 'Management') : t('pult', 'Sections')">
 			<template #list>
-				<NcAppNavigationCaption :name="t('pult', 'Sections')" />
-				<NcAppNavigationItem v-for="section in sections"
-					:key="section.id"
-					:name="section.name"
-					:active="manageId === null && section.id === sectionId"
-					:href="`#/${section.id}`"
-					@click.prevent="openSection(section.id)" />
-				<template v-if="manager">
-					<NcAppNavigationCaption :name="t('pult', 'Management')" />
-					<NcAppNavigationItem v-for="workspace in workspaces"
-						:key="`manage-${workspace.fileId}`"
-						:name="workspace.name"
-						:title="workspace.path"
-						:active="workspace.fileId === manageId"
-						:href="`#/manage/${workspace.fileId}`" />
-					<NcAppNavigationItem :name="t('pult', 'Add current folder')" @click.prevent="addCurrentFolder">
+				<ManageNavigation v-if="manageMode"
+					:workspaces="workspaces"
+					:route="route"
+					:back-href="sectionsHref"
+					@add-folder="addFolder"
+					@new-piece="(workspace) => newPieceDialog.choose(workspace)" />
+				<template v-else>
+					<NcAppNavigationCaption :name="t('pult', 'Sections')" />
+					<NcAppNavigationItem v-for="section in sections"
+						:key="section.id"
+						:name="section.name"
+						:active="section.id === sectionId"
+						:href="`#/${section.id}`"
+						@click.prevent="openSection(section.id)" />
+					<NcAppNavigationItem v-if="manager" class="pult-management" :name="t('pult', 'Management')" href="#/manage">
 						<template #icon>
-							<Plus :size="20" />
+							<Cog :size="20" />
 						</template>
 					</NcAppNavigationItem>
 				</template>
@@ -32,11 +31,26 @@
 
 		<NcAppContent>
 			<div class="pult-page">
-				<ManageView v-if="currentWorkspace"
-					:key="`manage-${currentWorkspace.fileId}`"
-					:workspace="currentWorkspace"
-					@saved="reloadSections"
-					@ended="onEnded" />
+				<template v-if="manageMode">
+					<ManageView v-if="currentWorkspace && route.view === 'settings'"
+						:key="`manage-${currentWorkspace.fileId}`"
+						:workspace="currentWorkspace"
+						@saved="reloadSections"
+						@ended="onEnded" />
+					<template v-else-if="currentWorkspace && route.view === 'piece'">
+						<ManagePiece v-if="managedPiece"
+							:key="`piece-${currentWorkspace.fileId}-${managedPiece.id}`"
+							:workspace="currentWorkspace"
+							:piece="managedPiece"
+							:file-id="route.file" />
+						<NcLoadingIcon v-else-if="!overviews[currentWorkspace.fileId]" :size="44" />
+						<NcEmptyContent v-else :name="t('pult', 'This piece is no longer in the folder')" />
+					</template>
+					<NcEmptyContent v-else-if="workspaces.length === 0"
+						:name="t('pult', 'No folders yet')"
+						:description="t('pult', 'Add a folder whose pieces Pult builds and gives to the sections.')" />
+					<NcEmptyContent v-else :name="t('pult', 'Choose a piece or the settings of a folder')" />
+				</template>
 
 				<NcLoadingIcon v-else-if="loading" :size="44" />
 
@@ -58,25 +72,23 @@
 					</h2>
 					<NcEmptyContent v-if="pieces.length === 0"
 						:name="t('pult', 'No pieces in this section yet')" />
-					<ul v-else class="pult-pieces" data-testid="pieces">
-						<li v-for="piece in pieces" :key="`${sectionId}/${piece.name}`">
-							<a :href="pieceHash(piece.name)" :aria-label="piece.name">
-								<PdfThumbnail v-if="firstPdf(piece)" :url="davUrl(firstPdf(piece).path)" />
-								<span v-else class="pult-pieces__none">
-									<FileMusicOutline :size="48" />
-								</span>
-								<span class="pult-pieces__name">{{ piece.name }}</span>
-							</a>
-						</li>
-					</ul>
+					<SheetTiles v-else :tiles="sectionTiles" data-testid="pieces" />
 				</template>
 			</div>
 		</NcAppContent>
+
+		<NewPieceDialog v-if="manager" ref="newPieceDialog" @added="openManagedPiece" />
+		<PreviewDialog v-if="preview"
+			:job="preview.job"
+			:piece-name="nameOf(preview.workspace, preview.job)"
+			:can-confirm="overviews[preview.workspace]?.backendRunning ?? false"
+			@close="closePreview"
+			@confirm="confirm(preview.workspace, preview.job)" />
 	</NcContent>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { t } from '@nextcloud/l10n'
@@ -87,12 +99,16 @@ import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcContent from '@nextcloud/vue/components/NcContent'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
-import FileMusicOutline from 'vue-material-design-icons/FileMusicOutline.vue'
-import Plus from 'vue-material-design-icons/Plus.vue'
+import Cog from 'vue-material-design-icons/Cog.vue'
 import PageHeader from './components/PageHeader.vue'
-import PdfThumbnail from './components/PdfThumbnail.vue'
 import PieceView from './components/PieceView.vue'
+import SheetTiles from './components/SheetTiles.vue'
+import ManageNavigation from './manage/ManageNavigation.vue'
+import ManagePiece from './manage/ManagePiece.vue'
 import ManageView from './manage/ManageView.vue'
+import NewPieceDialog from './manage/NewPieceDialog.vue'
+import PreviewDialog from './manage/PreviewDialog.vue'
+import { confirm, nameOf, overviews, preview, watchWorkspaces } from './manage/store.js'
 import { pickFolder } from './settings/pickFolder.js'
 import { addWorkspace, fetchPieces, fetchSections, fetchWorkspaces } from './api.js'
 import { davUrl } from './files.js'
@@ -108,34 +124,59 @@ const pieceName = ref(null)
 const loading = ref(true)
 const manager = loadState('pult', 'manager', false)
 const workspaces = ref([])
-const manageId = ref(null)
+const route = ref({ manage: false, workspace: null, view: null, piece: null, file: null })
+const newPieceDialog = ref(null)
 
+const manageMode = computed(() => manager && route.value.manage)
 const currentSection = computed(() => sections.value.find((section) => section.id === sectionId.value))
 const currentPiece = computed(() => pieces.value.find((piece) => piece.name === pieceName.value))
-const currentWorkspace = computed(() => workspaces.value.find((workspace) => workspace.fileId === manageId.value))
+const currentWorkspace = computed(() => workspaces.value.find((workspace) => workspace.fileId === route.value.workspace))
+const managedPiece = computed(() => overviews[route.value.workspace]?.pieces.find((piece) => piece.id === route.value.piece))
+const sectionsHref = computed(() => `#/${sectionId.value ?? sections.value[0]?.id ?? ''}`)
+const sectionTiles = computed(() => pieces.value.map((piece) => {
+	const pdf = piece.files.find((file) => file.kind === 'pdf')
+	return {
+		key: `${sectionId.value}/${piece.name}`,
+		name: piece.name,
+		href: `#/${sectionId.value}/${encodeURIComponent(piece.name)}`,
+		url: pdf ? davUrl(pdf.path) : null,
+	}
+}))
 
 /**
- * The location hash is "#/<section id>", "#/<section id>/<piece>" or, for managers,
- * "#/manage/<current folder id>", so the back button and bookmarks work without a router.
+ * The location hash, so that the back button and bookmarks work without a router:
+ * "#/<section id>" or "#/<section id>/<piece>" for the sections, and for managers "#/manage",
+ * "#/manage/<folder id>/settings", "#/manage/<folder id>/piece/<piece id>" and
+ * "#/manage/<folder id>/piece/<piece id>/view/<file id>". The bare "#/manage/<folder id>"
+ * of older bookmarks opens the settings of the folder.
  */
 function parseHash() {
-	const [, section, piece] = window.location.hash.split('/')
-	if (section === 'manage') {
-		return { manage: Number.parseInt(piece ?? '', 10), section: Number.NaN, piece: null }
+	const [, first, ...rest] = window.location.hash.split('/')
+	const number = (value) => {
+		const parsed = Number.parseInt(value ?? '', 10)
+		return Number.isNaN(parsed) ? null : parsed
+	}
+	if (first === 'manage') {
+		const [workspace, view, piece, , file] = rest
+		return {
+			manage: true,
+			workspace: number(workspace),
+			view: workspace === undefined ? null : (view === 'piece' ? 'piece' : 'settings'),
+			piece: view === 'piece' ? number(piece) : null,
+			file: view === 'piece' ? number(file) : null,
+			section: null,
+			pieceName: null,
+		}
 	}
 	return {
-		manage: null,
-		section: Number.parseInt(section ?? '', 10),
-		piece: piece === undefined ? null : decodeURIComponent(piece),
+		manage: false,
+		workspace: null,
+		view: null,
+		piece: null,
+		file: null,
+		section: number(first),
+		pieceName: rest[0] === undefined ? null : decodeURIComponent(rest[0]),
 	}
-}
-
-function firstPdf(piece) {
-	return piece.files.find((file) => file.kind === 'pdf')
-}
-
-function pieceHash(name) {
-	return `#/${sectionId.value}/${encodeURIComponent(name)}`
 }
 
 async function loadPieces(id) {
@@ -151,7 +192,6 @@ async function loadPieces(id) {
 }
 
 async function openSection(id) {
-	manageId.value = null
 	if (window.location.hash !== `#/${id}`) {
 		window.location.hash = `#/${id}`
 	}
@@ -164,45 +204,61 @@ async function openSection(id) {
 	await loadPieces(id)
 }
 
-// A bookmark of a folder that is no longer current, or not the user's to manage, leads to
-// the first section instead of an empty page.
-function leaveUnknownWorkspace() {
-	manageId.value = null
-	window.history.replaceState(null, '', sections.value[0] ? `#/${sections.value[0].id}` : '#/')
-}
-
-async function onHashChange() {
-	const { manage, section, piece } = parseHash()
-	if (manage !== null) {
-		manageId.value = manage
-		if (!currentWorkspace.value) {
-			leaveUnknownWorkspace()
-			if (sections.value[0]) {
-				await openSection(sections.value[0].id)
-			}
-		}
+/**
+ * Shows the section of the hash, else the one opened last, else the first, and rewrites a
+ * hash that names no section of the user.
+ */
+async function showSections(parsed) {
+	const visible = (id) => sections.value.some((section) => section.id === id)
+	const first = [parsed.section, Number.parseInt(window.localStorage.getItem(STORAGE_KEY) ?? '', 10), sections.value[0]?.id].find(visible)
+	if (first === undefined) {
+		loading.value = false
 		return
 	}
-	manageId.value = null
-	if (!sections.value.some((s) => s.id === section)) {
-		return
+	if (parsed.section !== first) {
+		window.history.replaceState(null, '', `#/${first}`)
 	}
-	if (section !== sectionId.value) {
-		sectionId.value = section
-		window.localStorage.setItem(STORAGE_KEY, String(section))
-		await loadPieces(section)
+	pieceName.value = parsed.section === first ? parsed.pieceName : null
+	if (first !== sectionId.value) {
+		sectionId.value = first
+		window.localStorage.setItem(STORAGE_KEY, String(first))
+		await loadPieces(first)
+	} else {
+		loading.value = false
 	}
-	pieceName.value = piece
 }
 
-async function addCurrentFolder() {
-	const folder = await pickFolder(t('pult', 'Add current folder'), (name) => t('pult', 'Add {name}', { name }))
+async function applyHash() {
+	const parsed = parseHash()
+	// A member, or a bookmark of a folder that is no longer current or not the user's to
+	// manage, leads to the sections instead of an empty page.
+	if (parsed.manage && (!manager || (parsed.workspace !== null && !workspaces.value.some((w) => w.fileId === parsed.workspace)))) {
+		route.value = { ...parsed, manage: false }
+		await showSections({ section: null, pieceName: null })
+		return
+	}
+	route.value = parsed
+	if (!parsed.manage) {
+		await showSections(parsed)
+	}
+}
+
+function openManagedPiece(workspace, piece) {
+	window.location.hash = `#/manage/${workspace.fileId}/piece/${piece.id}`
+}
+
+function closePreview() {
+	preview.value = null
+}
+
+async function addFolder() {
+	const folder = await pickFolder(t('pult', 'Add folder'), (name) => t('pult', 'Add {name}', { name }))
 	if (folder === null) {
 		return
 	}
 	try {
 		workspaces.value = await addWorkspace(folder.fileId)
-		window.location.hash = `#/manage/${folder.fileId}`
+		window.location.hash = `#/manage/${folder.fileId}/settings`
 	} catch (error) {
 		showError(error.response?.data?.message ?? t('pult', 'The folder could not be added'))
 	}
@@ -219,45 +275,27 @@ async function reloadSections() {
 
 async function onEnded(remaining) {
 	workspaces.value = remaining
-	manageId.value = null
 	await reloadSections()
-	window.location.hash = sections.value[0] ? `#/${sections.value[0].id}` : ''
+	window.location.hash = '#/manage'
 }
 
+// The jobs of the folders are followed only while the management is open.
+watch([manageMode, workspaces], () => watchWorkspaces(manageMode.value ? workspaces.value.map((w) => w.fileId) : []))
+
 onMounted(async () => {
-	window.addEventListener('hashchange', onHashChange)
+	window.addEventListener('hashchange', applyHash)
 	try {
 		[sections.value, workspaces.value] = await Promise.all([fetchSections(), manager ? fetchWorkspaces() : []])
 	} catch (error) {
 		showError(t('pult', 'The sections could not be loaded'))
 	}
-	if (parseHash().manage !== null) {
-		manageId.value = parseHash().manage
-		if (currentWorkspace.value) {
-			loading.value = false
-			return
-		}
-		leaveUnknownWorkspace()
-	}
-	const visible = (id) => sections.value.some((section) => section.id === id)
-	const fromHash = parseHash().section
-	const stored = Number.parseInt(window.localStorage.getItem(STORAGE_KEY) ?? '', 10)
-	const first = [fromHash, stored, sections.value[0]?.id].find(visible)
-	if (first === undefined) {
-		loading.value = false
-		return
-	}
-	sectionId.value = first
-	window.localStorage.setItem(STORAGE_KEY, String(first))
-	if (fromHash !== first) {
-		window.history.replaceState(null, '', `#/${first}`)
-	} else {
-		pieceName.value = parseHash().piece
-	}
-	await loadPieces(first)
+	await applyHash()
 })
 
-onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))
+onBeforeUnmount(() => {
+	window.removeEventListener('hashchange', applyHash)
+	watchWorkspaces([])
+})
 </script>
 
 <style scoped>
@@ -285,46 +323,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', onHashChange))
 	}
 }
 
-/* Tiles like the grid view of Files: the first page of the piece above its name. */
-.pult-pieces {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-	gap: 16px;
-}
-
-.pult-pieces a {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	padding: 8px;
-	border-radius: var(--border-radius-large, 10px);
-}
-
-.pult-pieces a:hover,
-.pult-pieces a:focus-visible {
-	background-color: var(--color-background-hover);
-}
-
-.pult-pieces__none {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	aspect-ratio: 210 / 297;
-	color: var(--color-text-maxcontrast);
-	background: var(--color-background-dark);
-	border-radius: var(--border-radius, 4px);
-}
-
-.pult-pieces__name {
-	overflow: hidden;
-	text-align: center;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-@media (max-width: 500px) {
-	.pult-pieces {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
+.pult-management {
+	margin-top: 12px;
 }
 </style>
