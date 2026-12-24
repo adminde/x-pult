@@ -5,7 +5,7 @@
 <template>
 	<details class="job" :data-testid="`job-${job.id}`">
 		<summary>
-			<span class="job__what">{{ actionLabel(job) }}<template v-if="pieceName"> · {{ pieceName }}</template></span>
+			<span class="job__what">{{ actionLabel(job) }}</span>
 			<span class="job__state" :class="`job__state--${job.state}`">{{ jobStateLabel(job.state) }}</span>
 			<span v-if="job.finished" class="job__time">{{ new Date(job.finished * 1000).toLocaleString() }}</span>
 			<span class="job__user">{{ job.user }}</span>
@@ -37,25 +37,17 @@
 				</ul>
 			</template>
 		</template>
-		<NcButton v-if="job.mode === 'preview' && job.state === 'done' && !confirmed" variant="secondary" @click="emit('show-preview')">
-			{{ t('pult', 'Show preview') }}
-		</NcButton>
 	</details>
 </template>
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import NcButton from '@nextcloud/vue/components/NcButton'
 import { actionLabel, baseName, jobStateLabel } from './jobs.js'
 
 defineProps({
+	// A check of all pieces of the folder.
 	job: { type: Object, required: true },
-	// Empty for a check of all pieces.
-	pieceName: { type: String, default: '' },
-	// Whether a run was started from this preview already.
-	confirmed: { type: Boolean, default: false },
 })
-const emit = defineEmits(['show-preview'])
 </script>
 
 <style scoped>

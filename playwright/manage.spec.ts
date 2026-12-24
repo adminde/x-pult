@@ -33,6 +33,10 @@ async function openSections(page: Page): Promise<void> {
 	await expect(page.getByTestId('section-1')).toBeVisible()
 }
 
+async function openTab(page: Page, name: string): Promise<void> {
+	await page.getByRole('tab', { name, exact: true }).click()
+}
+
 async function save(page: Page): Promise<void> {
 	await page.getByRole('button', { name: 'Save', exact: true }).click()
 }
@@ -98,6 +102,7 @@ test('the manager saves the settings of a current folder and finds them after a 
 	await trumpet.getByRole('combobox', { name: 'Parts' }).press('Enter')
 	await trumpet.getByRole('checkbox', { name: 'Full score' }).check({ force: true })
 
+	await openTab(page, 'Groups')
 	await page.getByRole('button', { name: 'Add group' }).click()
 	const group = page.getByTestId('group-1')
 	await group.getByLabel('Group name').fill('Brass')
@@ -107,8 +112,10 @@ test('the manager saves the settings of a current folder and finds them after a 
 	await group.getByRole('combobox', { name: 'Parts' }).fill('Trombone 1')
 	await group.getByRole('combobox', { name: 'Parts' }).press('Enter')
 
+	await openTab(page, 'File names')
 	await page.getByLabel('Score name').fill('Score')
 	await page.getByLabel('Folder for PDFs').fill('Sheets')
+	await openTab(page, 'Design')
 	await page.getByLabel('Accent colour').fill('#0082C9')
 	await save(page)
 	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
@@ -116,17 +123,21 @@ test('the manager saves the settings of a current folder and finds them after a 
 	await page.reload()
 	await expect(page.getByTestId('section-1')).toContainText('Trumpet*')
 	await expect(page.getByTestId('section-1').getByRole('checkbox', { name: 'Full score' })).toBeChecked()
+	await openTab(page, 'Groups')
 	await expect(page.getByTestId('group-1').getByLabel('Group name')).toHaveValue('Brass')
 	await expect(page.getByTestId('group-1')).toContainText('Trombone 1')
+	await openTab(page, 'File names')
 	await expect(page.getByLabel('Score name')).toHaveValue('Score')
+	await openTab(page, 'Design')
 	await expect(page.getByLabel('Accent colour')).toHaveValue('#0082c9')
 })
 
 test('a group named like the score is refused with a message', async ({ page }) => {
 	await openSections(page)
+	await openTab(page, 'Groups')
 	await page.getByTestId('group-1').getByLabel('Group name').fill('score')
 	await save(page)
-	await expect(page.getByText(/score.*Score name|Score name.*score/i).first()).toBeVisible()
+	await expect(page.getByText(/score.*Score name|Score name.*score/i).filter({ visible: true }).first()).toBeVisible()
 })
 
 test('a renamed section shows its new name in the navigation at once', async ({ page }) => {
@@ -166,7 +177,48 @@ test('the manager adds a folder of their own as current folder and ends it again
 	await expect(page.getByText('Current folder /Rehearsals.')).toBeVisible()
 
 	page.once('dialog', (dialog) => dialog.accept())
-	await page.getByRole('button', { name: 'End as current folder' }).click()
+	await page.getByRole('button', { name: 'Stop managing this folder' }).click()
 	await expect(navigation.getByText('Rehearsals', { exact: true })).toHaveCount(0)
 	await expect(page).toHaveURL(/#\/manage$/)
+})
+
+test('the settings are split into tabs, and Save keeps the fields of every tab', async ({ page }) => {
+	await openSections(page)
+	const tabs = await page.getByRole('tab').allInnerTexts()
+	expect(tabs).toEqual(['Sections', 'Substitutes', 'Groups', 'File names', 'Archive', 'Design', 'Tags of the MP3s'])
+	await expect(page.getByLabel('Score name')).toBeHidden()
+
+	await openTab(page, 'Tags of the MP3s')
+	await page.getByLabel('Genre', { exact: true }).fill('Brass')
+	await openTab(page, 'File names')
+	await page.getByLabel('Score name').fill('Full score')
+	await save(page)
+	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
+
+	await page.reload()
+	await openTab(page, 'Tags of the MP3s')
+	await expect(page.getByLabel('Genre', { exact: true })).toHaveValue('Brass')
+	await openTab(page, 'File names')
+	await expect(page.getByLabel('Score name')).toHaveValue('Full score')
+})
+
+test('the last check of all pieces shows on the settings page', async ({ page }) => {
+	await login(page, 'manager')
+	await page.goto('apps/pult/')
+	await page.route(`**/apps/pult/api/workspaces/${sectionsId}/jobs`, async (route) => {
+		if (route.request().method() !== 'GET') {
+			return route.fallback()
+		}
+		const overview = await (await route.fetch()).json()
+		overview.recent = [{ id: 999201, workspace: sectionsId, piece: null, action: 'check', mode: 'run', state: 'done', user: 'manager', created: 1, started: 1, finished: 2, progress: null, log: null, previewId: null,
+			result: { pieces: [{ folder: '/Sections/March', piece: 'March', problems: ['no section gets the part \'Tuba\''] }], leftovers: [] } }]
+		await route.fulfill({ json: overview })
+	})
+	await page.goto(`apps/pult/#/manage/${sectionsId}/settings`)
+
+	await expect(page.getByRole('button', { name: 'Check all pieces' })).toBeVisible()
+	const check = page.getByTestId('job-999201')
+	await check.locator('summary').click()
+	await expect(check).toContainText('no section gets the part \'Tuba\'')
+	await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

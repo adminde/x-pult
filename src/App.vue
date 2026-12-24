@@ -32,7 +32,7 @@
 		<NcAppContent>
 			<div class="pult-page">
 				<template v-if="manageMode">
-					<ManageView v-if="currentWorkspace && route.view === 'settings'"
+					<FolderSettings v-if="currentWorkspace && route.view === 'settings'"
 						:key="`manage-${currentWorkspace.fileId}`"
 						:workspace="currentWorkspace"
 						@saved="reloadSections"
@@ -104,8 +104,8 @@ import PageHeader from './components/PageHeader.vue'
 import PieceView from './components/PieceView.vue'
 import SheetTiles from './components/SheetTiles.vue'
 import ManageNavigation from './manage/ManageNavigation.vue'
+import FolderSettings from './manage/FolderSettings.vue'
 import ManagePiece from './manage/ManagePiece.vue'
-import ManageView from './manage/ManageView.vue'
 import NewPieceDialog from './manage/NewPieceDialog.vue'
 import PreviewDialog from './manage/PreviewDialog.vue'
 import { confirm, nameOf, overviews, preview, watchWorkspaces } from './manage/store.js'
