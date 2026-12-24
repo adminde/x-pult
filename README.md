@@ -31,20 +31,23 @@ Then, as an admin:
 2. To start members on the pieces page, open Administration settings → Theming and set the
    default app to "Pult".
 
-Then, as a manager, in Pult under "Management":
+Then, as a manager, open "Management" at the end of the navigation in Pult. The navigation
+then lists every folder you manage with its pieces, a dot for the state of each piece, and
+the entries "New piece" and "Settings" of the folder.
 
-1. Add a current folder: a folder of your own files that holds the pieces, for example
-   "Aktuell". Other managers see it as soon as it is shared with them.
-2. Add its sections. Each section is a folder you can open, shared with the members of the
-   section; the page says how many of the readers can open it. Give each section its parts,
-   the kinds of files it gets and its groups.
-3. Set the substitutes, groups, file names, the folder for the MusicXML, the archive folder,
-   design and tags, and save at the end of the page. Logo and cover are stored as soon as
-   they are chosen.
-4. Under "Pieces", upload the MusicXML of a new piece or a new version of one, build a piece,
-   and distribute or archive it. Distributing and archiving show what will happen first and
-   happen only when you confirm. "Check all" checks every piece of the folder and copies
-   nothing.
+1. "Add folder": a folder of your own files that holds the pieces, for example "Aktuell".
+   Other managers see it as soon as it is shared with them.
+2. Under "Settings", add its sections. Each section is a folder you can open, shared with
+   the members of the section; the page says how many of the readers can open it. Give
+   each section its parts, the kinds of files it gets and its groups.
+3. On the other tabs of the settings, set the substitutes, groups, file names, the folder
+   for the MusicXML, the archive folder, design and tags, and save. Logo and cover are
+   stored as soon as they are chosen. "Check all pieces" checks every piece of the folder
+   and copies nothing.
+4. "New piece" uploads the MusicXML of a new piece. The page of a piece builds it, shows
+   the sheets it made as tiles to look at before anything reaches the sections, and
+   distributes or archives it. Distributing and archiving show what will happen first and
+   happen only when you confirm.
 
 Every setting lives in the database of Nextcloud; there is no `x-satz.conf`
 ([ADR 0005](docs/adr/0005-settings-in-two-levels-kept-in-nextcloud.md)).
@@ -55,7 +58,7 @@ run `occ upgrade`. The settings stay, they live in the database.
 ## Install the container
 
 The container `pult_backend` builds, distributes and archives the pieces; without it the
-pieces panel says so and its buttons stay locked. It runs as an External App through HaRP,
+page of a piece says so and its buttons stay locked. It runs as an External App through HaRP,
 the deploy daemon of AppAPI that AIO offers
 ([ADR 0004](docs/adr/0004-a-php-app-for-the-pages-a-container-for-the-work.md)).
 
