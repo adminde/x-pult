@@ -21,11 +21,13 @@
 					:key="tab.id"
 					role="tab"
 					type="button"
+					:tabindex="tab.id === openTab ? 0 : -1"
 					:aria-selected="tab.id === openTab ? 'true' : 'false'"
 					:aria-controls="`panel-${tab.id}`"
 					:class="{ 'manage__tab--active': tab.id === openTab }"
 					class="manage__tab"
-					@click="openTab = tab.id">
+					@click="openTab = tab.id"
+					@keydown="moveTab">
 					{{ tab.name }}
 				</button>
 			</div>
@@ -246,7 +248,7 @@ import { pickFolder } from '../settings/pickFolder.js'
 import { fetchParts, fetchWorkspace, removeWorkspace, saveWorkspace } from '../api.js'
 import JobLog from './JobLog.vue'
 import SectionCard from './SectionCard.vue'
-import { overviews, start } from './store.js'
+import { lastCheckOf, overviews, start } from './store.js'
 
 const props = defineProps({
 	// { fileId, name, path } of the current folder.
@@ -272,10 +274,27 @@ const tabs = [
 ]
 const openTab = ref('sections')
 
+// The arrow keys, Home and End move between the tabs, as screen readers announce them.
+function moveTab(event) {
+	const index = tabs.findIndex((tab) => tab.id === openTab.value)
+	const next = {
+		ArrowRight: (index + 1) % tabs.length,
+		ArrowLeft: (index - 1 + tabs.length) % tabs.length,
+		Home: 0,
+		End: tabs.length - 1,
+	}[event.key]
+	if (next === undefined) {
+		return
+	}
+	event.preventDefault()
+	openTab.value = tabs[next].id
+	event.currentTarget.parentElement.children[next].focus()
+}
+
 const running = computed(() => overviews[props.workspace.fileId]?.backendRunning ?? false)
 const checking = computed(() => overviews[props.workspace.fileId]?.active.some((job) => job.action === 'check') ?? false)
 // The newest check of the folder that has ended, whose findings stay on the page.
-const lastCheck = computed(() => overviews[props.workspace.fileId]?.recent.find((job) => job.action === 'check') ?? null)
+const lastCheck = computed(() => lastCheckOf(props.workspace.fileId))
 
 const groupNames = computed(() => document.value.groups.map((group) => group.name).filter((name) => name !== ''))
 
@@ -338,7 +357,7 @@ async function end() {
 	try {
 		emit('ended', await removeWorkspace(props.workspace.fileId))
 	} catch {
-		showError(t('pult', 'The current folder could not be ended'))
+		showError(t('pult', 'Managing the folder could not be stopped'))
 	}
 }
 

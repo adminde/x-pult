@@ -187,6 +187,70 @@ test('Distribute opens the preview, and only one without problems can be confirm
 	expect(confirmed).toBe(true)
 })
 
+test('the tiles load again when a build of the piece ends', async ({ page }) => {
+	await openCurrent(page)
+	let running = true
+	await changeOverview(page, (overview) => {
+		// The recent jobs hold the running ones too.
+		const build = job(999011, etudeId, running ? { state: 'running' } : { state: 'done', finished: 2 })
+		overview.active = running ? [build] : []
+		overview.recent = [build]
+	})
+	let loads = 0
+	page.on('request', (request) => {
+		if (request.url().includes(`/pieces/${etudeId}/files`)) {
+			loads++
+		}
+	})
+	await openEtude(page)
+	await expect(page.getByTestId('job-line')).toContainText('Build: running')
+	await expect.poll(() => loads).toBe(1)
+
+	running = false
+	await expect(page.getByTestId('job-line')).toHaveCount(0)
+	await expect.poll(() => loads).toBe(2)
+})
+
+test('a preview of a folder left before it was done does not open later', async ({ page }) => {
+	await openCurrent(page)
+	let phase: 'idle' | 'running' | 'done' = 'idle'
+	await changeOverview(page, (overview) => {
+		etude(overview).state = 'built'
+		const preview = job(999012, etudeId, { action: 'distribute', mode: 'preview', ...(phase === 'done' ? { state: 'done', finished: 1, result: { piece: 'Etude', operations: [], problems: [], notes: [] } } : {}) })
+		overview.active = phase === 'running' ? [preview] : []
+		overview.recent = phase === 'idle' ? [] : [preview]
+	})
+	await page.route(`**/apps/pult/api/workspaces/${currentId}/jobs`, async (route: Route) => {
+		if (route.request().method() !== 'POST') {
+			return route.fallback()
+		}
+		phase = 'running'
+		await route.fulfill({ json: { job: job(999012, etudeId, { action: 'distribute', mode: 'preview' }) } })
+	})
+	await openEtude(page)
+	await page.getByRole('button', { name: 'Distribute', exact: true }).click()
+	await expect(page.getByTestId('job-line')).toBeVisible()
+
+	await page.getByRole('link', { name: 'Sections', exact: true }).click()
+	// The sidebar of the sections shows only once the page has left the management.
+	await expect(page.getByRole('link', { name: 'Management' })).toBeVisible()
+	phase = 'done'
+	await page.goBack()
+	await expect(page.getByTestId('manage-piece')).toBeVisible()
+	await expect(page.getByTestId('job-line')).toHaveCount(0)
+	await expect(page.getByRole('dialog', { name: 'Distribute Etude?' })).toHaveCount(0)
+})
+
+test('the page of a piece says so when the jobs cannot be loaded', async ({ page }) => {
+	await openCurrent(page)
+	await page.route(`**/apps/pult/api/workspaces/${currentId}/jobs`, async (route: Route) => {
+		await route.fulfill({ status: 500, json: {} })
+	})
+	await page.goto(`apps/pult/#/manage/${currentId}/piece/${etudeId}`)
+
+	await expect(page.getByText('The jobs of the folder could not be loaded')).toBeVisible()
+})
+
 test('a tile opens the sheet as the members see it, with the player', async ({ page }) => {
 	await openCurrent(page)
 	const file = (fileId: number, name: string, label: string, kind: string) => ({ fileId, name, label, kind, path: `/Current/Etude/${name}` })

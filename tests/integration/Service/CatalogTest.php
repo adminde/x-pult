@@ -114,6 +114,8 @@ class CatalogTest extends TestCase {
 			$this->assertSame(['Catalog test.pdf', 'Catalog test - Trumpet 1.pdf', 'Catalog test - Trumpet 1.mp3'], array_column($files, 'name'));
 			$this->assertSame(['pdf', 'pdf', 'audio'], array_column($files, 'kind'));
 			$this->assertSame('/Current/Catalog test/Sheets/Catalog test - Trumpet 1.pdf', $files[1]['path']);
+			// A folder below a piece is no piece of the current folder.
+			$this->assertNull($this->catalog->pieceFiles('manager', $current->getId(), $sheets->getId()));
 		} finally {
 			$piece->delete();
 		}

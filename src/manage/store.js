@@ -23,15 +23,26 @@ export const overviews = reactive({})
 /** The finished preview whose dialog is open: { workspace, job }, or null. */
 export const preview = ref(null)
 
+/** Folder id → true when its overview could not be loaded and none is shown. */
+export const failed = reactive({})
+
 const timers = new Map()
-// The previews started here, whose dialog opens as soon as they are done.
-const awaited = new Set()
+// Folder id → number of the newest round, so that an older answer arriving late neither
+// overwrites a newer one nor plans a second timer.
+const rounds = new Map()
+// Job id → folder id of the previews started here, whose dialog opens as soon as they are done.
+const awaited = new Map()
 let watched = []
+
+function ended(job) {
+	return job.state !== 'queued' && job.state !== 'running'
+}
 
 function apply(workspace, state) {
 	overviews[workspace] = state
+	delete failed[workspace]
 	for (const job of state.recent) {
-		if (awaited.has(job.id) && job.state !== 'queued' && job.state !== 'running') {
+		if (awaited.has(job.id) && ended(job)) {
 			awaited.delete(job.id)
 			if (job.state === 'done') {
 				preview.value = { workspace, job }
@@ -45,22 +56,27 @@ function apply(workspace, state) {
  *
  * @param {number} workspace
  */
-export async function refresh(workspace) {
+async function refresh(workspace) {
 	clearTimeout(timers.get(workspace))
 	timers.delete(workspace)
+	const round = (rounds.get(workspace) ?? 0) + 1
+	rounds.set(workspace, round)
+	let state = null
 	try {
-		const state = await fetchJobs(workspace)
-		if (!watched.includes(workspace)) {
-			return
-		}
-		apply(workspace, state)
+		state = await fetchJobs(workspace)
 	} catch {
 		// The next round tries again; a page left open must not fill up with messages.
 	}
-	if (watched.includes(workspace)) {
-		const busy = overviews[workspace]?.active.length > 0
-		timers.set(workspace, setTimeout(() => refresh(workspace), busy ? BUSY_MS : IDLE_MS))
+	if (!watched.includes(workspace) || rounds.get(workspace) !== round) {
+		return
 	}
+	if (state !== null) {
+		apply(workspace, state)
+	} else if (!overviews[workspace]) {
+		failed[workspace] = true
+	}
+	const busy = overviews[workspace]?.active.length > 0
+	timers.set(workspace, setTimeout(() => refresh(workspace), busy ? BUSY_MS : IDLE_MS))
 }
 
 /**
@@ -73,7 +89,19 @@ export function watchWorkspaces(workspaces) {
 	for (const id of watched.filter((id) => !workspaces.includes(id))) {
 		clearTimeout(timers.get(id))
 		timers.delete(id)
+		rounds.delete(id)
 		delete overviews[id]
+		delete failed[id]
+	}
+	// A preview of a folder no longer followed would open late, when the files may have
+	// changed since, so it is forgotten with the folder.
+	for (const [job, workspace] of awaited) {
+		if (!workspaces.includes(workspace)) {
+			awaited.delete(job)
+		}
+	}
+	if (preview.value !== null && !workspaces.includes(preview.value.workspace)) {
+		preview.value = null
 	}
 	watched = [...workspaces]
 	for (const id of started) {
@@ -105,13 +133,23 @@ export function activeJobOf(workspace, piece) {
 }
 
 /**
- * The newest job of a piece that has ended.
+ * The newest job of a piece that has ended. The recent jobs hold the waiting and running
+ * ones too.
  *
  * @param {number} workspace
  * @param {number} piece
  */
 export function lastJobOf(workspace, piece) {
-	return overviews[workspace]?.recent.find((job) => job.piece === piece) ?? null
+	return overviews[workspace]?.recent.find((job) => job.piece === piece && ended(job)) ?? null
+}
+
+/**
+ * The newest check of all pieces of a folder that has ended.
+ *
+ * @param {number} workspace
+ */
+export function lastCheckOf(workspace) {
+	return overviews[workspace]?.recent.find((job) => job.action === 'check' && ended(job)) ?? null
 }
 
 /**
@@ -123,7 +161,7 @@ export async function start(workspace, action, piece) {
 	try {
 		const job = await startJob(workspace, action, piece)
 		if (job.mode === 'preview') {
-			awaited.add(job.id)
+			awaited.set(job.id, workspace)
 		}
 	} catch (error) {
 		showError(error.response?.data?.message ?? t('pult', 'The job could not be started'))

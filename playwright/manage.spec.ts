@@ -187,6 +187,12 @@ test('the settings are split into tabs, and Save keeps the fields of every tab',
 	const tabs = await page.getByRole('tab').allInnerTexts()
 	expect(tabs).toEqual(['Sections', 'Substitutes', 'Groups', 'File names', 'Archive', 'Design', 'Tags of the MP3s'])
 	await expect(page.getByLabel('Score name')).toBeHidden()
+	await page.getByRole('tab', { name: 'Sections' }).focus()
+	await page.keyboard.press('ArrowRight')
+	await expect(page.getByRole('tab', { name: 'Substitutes' })).toBeFocused()
+	await expect(page.getByRole('tab', { name: 'Substitutes' })).toHaveAttribute('aria-selected', 'true')
+	await page.keyboard.press('End')
+	await expect(page.getByRole('tab', { name: 'Tags of the MP3s' })).toBeFocused()
 
 	await openTab(page, 'Tags of the MP3s')
 	await page.getByLabel('Genre', { exact: true }).fill('Brass')

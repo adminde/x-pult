@@ -127,7 +127,7 @@ OC.L10N.register(
         "Folder of the section": "Ordner des Registers",
         "Choose {name}": "{name} wählen",
         "Archive folder": "Archivordner",
-        "The current folder could not be ended": "Der Aktuell-Ordner konnte nicht beendet werden",
+        "Managing the folder could not be stopped": "Die Verwaltung des Ordners konnte nicht beendet werden",
         "The settings could not be loaded": "Die Einstellungen konnten nicht geladen werden",
         "New section": "Neues Register",
         "Name": "Name",
@@ -240,7 +240,7 @@ OC.L10N.register(
         "The sound of %s needs at least one value": "Der Klang von %s braucht mindestens einen Wert",
         "The archive folder must not be the folder of a section": "Der Archivordner darf nicht der Ordner eines Registers sein",
         "%s must be a folder name inside the section, such as Sheets or Sheets/2026": "%s muss ein Ordnername im Register sein, zum Beispiel Noten oder Noten/2026",
-        "%s exists already in the current folder, upload a new version of it instead": "%s gibt es schon im aktuellen Ordner, lade stattdessen eine neue Fassung hoch",
+        "%s exists already in the current folder, upload a new version of it instead": "%s gibt es schon im aktuellen Ordner, lade stattdessen eine neue Version hoch",
         "%s in the piece is a file, not a folder": "%s im Stück ist eine Datei, kein Ordner",
         "%s must not start with a dot": "%s darf nicht mit einem Punkt beginnen",
         "(written like {piece})": "(ähnlich geschrieben wie {piece})",
@@ -264,7 +264,7 @@ OC.L10N.register(
         "Name of the piece": "Name des Stücks",
         "New piece": "Neues Stück",
         "New version": "Neue Version",
-        "New version of {piece} uploaded": "Neue Fassung von {piece} hochgeladen",
+        "New version of {piece} uploaded": "Neue Version von {piece} hochgeladen",
         "No MusicXML named {name}": "Keine MusicXML namens {name}",
         "Not built yet": "Noch nicht gebaut",
         "Nothing happens until they are solved. Solve them and start a new preview.": "Es passiert nichts, bis sie gelöst sind. Löse sie und starte eine neue Vorschau.",
@@ -341,6 +341,7 @@ OC.L10N.register(
         "{action} failed.": "{action} ist fehlgeschlagen.",
         "Archive piece": "Archivieren",
         "Check all pieces": "Alle Stücke prüfen",
-        "Stop managing this folder": "Ordner nicht mehr verwalten"
+        "Stop managing this folder": "Ordner nicht mehr verwalten",
+        "The jobs of the folder could not be loaded": "Die Aufträge des Ordners konnten nicht geladen werden"
     },
 "nplurals=2; plural=(n != 1);");

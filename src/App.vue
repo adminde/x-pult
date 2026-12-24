@@ -43,6 +43,7 @@
 							:workspace="currentWorkspace"
 							:piece="managedPiece"
 							:file-id="route.file" />
+						<NcEmptyContent v-else-if="failed[currentWorkspace.fileId]" :name="t('pult', 'The jobs of the folder could not be loaded')" />
 						<NcLoadingIcon v-else-if="!overviews[currentWorkspace.fileId]" :size="44" />
 						<NcEmptyContent v-else :name="t('pult', 'This piece is no longer in the folder')" />
 					</template>
@@ -108,7 +109,7 @@ import FolderSettings from './manage/FolderSettings.vue'
 import ManagePiece from './manage/ManagePiece.vue'
 import NewPieceDialog from './manage/NewPieceDialog.vue'
 import PreviewDialog from './manage/PreviewDialog.vue'
-import { confirm, nameOf, overviews, preview, watchWorkspaces } from './manage/store.js'
+import { confirm, failed, nameOf, overviews, preview, watchWorkspaces } from './manage/store.js'
 import { pickFolder } from './settings/pickFolder.js'
 import { addWorkspace, fetchPieces, fetchSections, fetchWorkspaces } from './api.js'
 import { davUrl } from './files.js'
@@ -283,12 +284,14 @@ async function onEnded(remaining) {
 watch([manageMode, workspaces], () => watchWorkspaces(manageMode.value ? workspaces.value.map((w) => w.fileId) : []))
 
 onMounted(async () => {
-	window.addEventListener('hashchange', applyHash)
 	try {
 		[sections.value, workspaces.value] = await Promise.all([fetchSections(), manager ? fetchWorkspaces() : []])
 	} catch (error) {
 		showError(t('pult', 'The sections could not be loaded'))
 	}
+	// Only now, since a hash read before the folders are known would count every folder as
+	// unknown.
+	window.addEventListener('hashchange', applyHash)
 	await applyHash()
 })
 

@@ -8,7 +8,7 @@
 		:piece="{ name: piece.name, files }"
 		:section-name="workspace.name"
 		:back-href="pieceHref"
-		:crumbs="[{ name: workspace.name, href: `#/manage/${workspace.fileId}/settings` }, { name: piece.name, href: pieceHref }, { name: labelOf(openFile) }]"
+		:crumbs="[{ name: workspace.name, href: `#/manage/${workspace.fileId}/settings` }, { name: piece.name, href: pieceHref }]"
 		:initial-pdf-id="openFile.fileId" />
 	<div v-else class="manage-piece" data-testid="manage-piece">
 		<PageHeader :crumbs="[{ name: workspace.name, href: `#/manage/${workspace.fileId}/settings` }, { name: piece.name }]" />
@@ -87,13 +87,16 @@
 		</NcNoteCard>
 
 		<template v-if="(active ?? last)?.log">
-			<NcButton variant="tertiary" :aria-expanded="showLog ? 'true' : 'false'" @click="showLog = !showLog">
+			<NcButton variant="tertiary"
+				:aria-expanded="showLog ? 'true' : 'false'"
+				aria-controls="manage-piece-log"
+				@click="showLog = !showLog">
 				<template #icon>
 					<TextBoxOutline :size="20" />
 				</template>
 				{{ t('pult', 'Log') }}
 			</NcButton>
-			<pre v-if="showLog" class="manage-piece__log" data-testid="job-log">{{ (active ?? last).log }}</pre>
+			<pre v-if="showLog" id="manage-piece-log" class="manage-piece__log" data-testid="job-log">{{ (active ?? last).log }}</pre>
 		</template>
 
 		<SheetTiles v-if="tiles.length > 0" :tiles="tiles" data-testid="tiles" />
@@ -187,12 +190,9 @@ async function fileChosen(event) {
 	}
 }
 
-// A job of the piece that ends may have made or moved its files.
-watch(() => last.value?.id, (now, before) => {
-	if (before !== undefined && now !== before) {
-		loadFiles()
-	}
-})
+// A job of the piece that ends may have made or moved its files. The page is shown only once
+// the overview is there, so the first value is the job that had ended before.
+watch(() => last.value?.id, () => loadFiles())
 
 onMounted(loadFiles)
 </script>
