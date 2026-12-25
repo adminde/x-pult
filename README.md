@@ -3,9 +3,10 @@
 A Nextcloud app that gives the members of a band one entry point to their music. The page
 "Pult" lists every piece of the section folders a member can see, without folders, and shows
 each piece on one page: its PDFs to read and its recordings to play. A recording made by
-X-Satz shows its rehearsal marks and the current bar, and plays from any bar typed in. Its
-managers build the score, the parts and the practice files of a piece from the MusicXML,
-distribute them to the sections and archive the piece, with the container `pult_backend`.
+X-Satz shows its rehearsal marks and the current bar, plays from any bar typed in and takes
+its speed in beats per minute. Its managers build the score, the parts and the practice files
+of a piece from the MusicXML, distribute them to the sections and archive the piece, with the
+container `pult_backend`.
 
 X-Pult comes from the Guggenmusik X-Treme and works with the file names that
 [X-Satz](https://github.com/adminde/x-satz) gives the parts and practice files of a piece.
