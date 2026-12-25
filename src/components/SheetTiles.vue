@@ -7,7 +7,8 @@
 	<ul class="sheet-tiles">
 		<li v-for="tile in tiles" :key="tile.key">
 			<a :href="tile.href" :aria-label="tile.name" :data-testid="tile.testid">
-				<PdfThumbnail v-if="tile.url" :url="tile.url" />
+				<!-- A thumbnail draws once, so another file needs another thumbnail. -->
+				<PdfThumbnail v-if="tile.url" :key="tile.url" :url="tile.url" />
 				<span v-else class="sheet-tiles__none">
 					<FileMusicOutline :size="48" />
 				</span>
@@ -30,8 +31,22 @@ defineProps({
 <style scoped>
 .sheet-tiles {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	/* Never less than two columns, since a page in landscape takes two. */
+	grid-template-columns: repeat(auto-fill, minmax(min(150px, 50% - 8px), 1fr));
+	/* The next upright page fills the field that a page in landscape leaves at the end of a row. */
+	grid-auto-flow: dense;
 	gap: 16px;
+}
+
+/* Paper in landscape is twice as wide as upright paper of the same height. In two fields it
+   gets that height when it leaves out the gap and the padding between them. */
+.sheet-tiles li:has(.pdf-thumbnail--wide) {
+	grid-column: span 2;
+}
+
+.sheet-tiles .pdf-thumbnail--wide {
+	align-self: center;
+	width: calc(100% - 32px);
 }
 
 .sheet-tiles a {

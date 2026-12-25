@@ -49,6 +49,23 @@ class Workspaces {
 	}
 
 	/**
+	 * The words for the full score and the band in the current folders with this section. A
+	 * section can belong to two folders with words of their own.
+	 *
+	 * @return list<string>
+	 */
+	public function wholeNames(int $sectionId): array {
+		$words = [];
+		foreach ($this->settings->currentFolders() as $folder) {
+			$document = $this->get($folder);
+			if (in_array($sectionId, array_column($document['sections'], 'fileId'), true)) {
+				array_push($words, $document['names']['scoreName'], $document['names']['bandName']);
+			}
+		}
+		return $words;
+	}
+
+	/**
 	 * @param Workspace $document as WorkspaceValidator returned it
 	 */
 	public function save(int $fileId, array $document): void {

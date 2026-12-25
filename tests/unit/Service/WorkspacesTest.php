@@ -44,6 +44,12 @@ class WorkspacesTest extends TestCase {
 		$this->assertSame(WorkspaceValidator::defaults(), $this->workspaces->get(41));
 	}
 
+	public function testStoredTablesAreFilledUpWithNewKeys(): void {
+		$this->stored['workspace_41'] = ['theme' => ['color' => '#0082c9']];
+
+		$this->assertSame(['color' => '#0082c9', 'rules' => false], $this->workspaces->get(41)['theme']);
+	}
+
 	public function testDocumentRoundTrips(): void {
 		$document = WorkspaceValidatorTest::exampleDocument();
 		$this->workspaces->save(41, $document);
@@ -62,6 +68,19 @@ class WorkspacesTest extends TestCase {
 			['fileId' => 11, 'name' => 'Trumpet 1'],
 			['fileId' => 21, 'name' => 'Vocals'],
 		], $this->workspaces->sections());
+	}
+
+	public function testTheWordsOfEveryFolderWithTheSectionCount(): void {
+		$this->settings->saveCurrentFolders([41, 42, 43]);
+		foreach ([41 => [11], 42 => [11, 21], 43 => [31]] as $folder => $sections) {
+			$names = ['scoreName' => "Score $folder", 'bandName' => "Band $folder"] + WorkspaceValidator::defaults()['names'];
+			$this->workspaces->save($folder, ['names' => $names, 'sections' => array_map(fn (int $id) => $this->section($id, 'Section'), $sections)]
+				+ WorkspaceValidator::defaults());
+		}
+
+		$this->assertSame(['Score 41', 'Band 41', 'Score 42', 'Band 42'], $this->workspaces->wholeNames(11));
+		$this->assertSame(['Score 42', 'Band 42'], $this->workspaces->wholeNames(21));
+		$this->assertSame([], $this->workspaces->wholeNames(99));
 	}
 
 	public function testLegacySectionsCountUntilTheyMove(): void {

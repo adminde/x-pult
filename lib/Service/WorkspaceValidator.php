@@ -15,7 +15,7 @@ namespace OCA\XPult\Service;
  * that X-Satz uses its own defaults.
  *
  * @psalm-type Section = array{fileId: int, name: string, parts: list<string>, files: list<string>, groups: list<string>, flat: bool}
- * @psalm-type Workspace = array{archiveFolder: ?int, sections: list<Section>, groups: list<array{name: string, parts: list<string>}>, missing: list<array{part: string, section: string, reader: string}>, names: array{musicxmlPath: string, pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}, output: array{mscz: bool, midi: bool}, theme: array{color: string}, tags: array{album: string, artist: string, albumArtist: string, genre: string}}
+ * @psalm-type Workspace = array{archiveFolder: ?int, sections: list<Section>, groups: list<array{name: string, parts: list<string>}>, missing: list<array{part: string, section: string, reader: string}>, names: array{musicxmlPath: string, pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}, output: array{mscz: bool, midi: bool}, theme: array{color: string, rules: bool}, tags: array{album: string, artist: string, albumArtist: string, genre: string}}
  */
 class WorkspaceValidator {
 	// The kinds of files a section can get, in the order of KINDS in X-Satz's distribute.py.
@@ -37,7 +37,7 @@ class WorkspaceValidator {
 			'missing' => [],
 			'names' => ['musicxmlPath' => '', 'pdfPath' => '', 'audioPath' => '', 'videoPath' => '', 'scoreName' => '', 'bandName' => ''],
 			'output' => ['mscz' => false, 'midi' => false],
-			'theme' => ['color' => ''],
+			'theme' => ['color' => '', 'rules' => false],
 			'tags' => ['album' => '', 'artist' => '', 'albumArtist' => '', 'genre' => ''],
 		];
 	}
@@ -75,7 +75,10 @@ class WorkspaceValidator {
 				'mscz' => $f->bool($output['mscz'] ?? null, $f->label('MuseScore file')),
 				'midi' => $f->bool($output['midi'] ?? null, $f->label('MIDI')),
 			],
-			'theme' => ['color' => strtolower($color)],
+			'theme' => [
+				'color' => strtolower($color),
+				'rules' => $f->bool($theme['rules'] ?? null, $f->label('Line under the title and the running header')),
+			],
 			'tags' => [
 				'album' => $f->optionalText($tags['album'] ?? null, $f->label('Album')),
 				'artist' => $f->optionalText($tags['artist'] ?? null, $f->label('Artist')),

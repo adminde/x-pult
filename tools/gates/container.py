@@ -102,8 +102,16 @@ def run(pult: Pult, admin: seed.Client, workspace: int) -> None:
     expect(seed.PIECE in pieces, f"{seed.PIECE} is no piece of {seed.CURRENT}")
     piece = pieces[seed.PIECE]["id"]
 
+    # The score of a build from before the settings had words for it, which this one takes over.
+    sheets = f"{seed.CURRENT}/{seed.PIECE}/Sheets"
+    admin.mkdir(sheets)
+    admin.upload(f"{sheets}/{seed.PIECE}.pdf", seed.pdf(seed.PIECE))
     built = pult.job(workspace, "build", piece)
     expect(len(built["result"]["files"]) > 0, "the build wrote no files")
+    names = {path.rpartition("/")[2] for path in built["result"]["files"]}
+    expect({f"{seed.PIECE} - Score.pdf", f"{seed.PIECE} - Full band.mp3"} <= names, f"wrong names: {sorted(names)}")
+    left = {path.rpartition("/")[2] for path in inside(admin, sheets)}
+    expect(f"{seed.PIECE}.pdf" not in left, "the build left the score under its old name")
     expect(built["result"]["warnings"] == [], f"warnings: {built['result']['warnings']}")
     states = {p["name"]: p["state"] for p in pult.overview(workspace)["pieces"]}
     expect(states[seed.PIECE] == "built", f"{seed.PIECE} is {states[seed.PIECE]} after the build")

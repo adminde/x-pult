@@ -104,17 +104,21 @@ class Catalog {
 		}
 
 		$result = [];
+		$words = $this->workspaces->wholeNames($sectionId);
 		foreach ($pieces as $key => $files) {
-			$result[] = ['name' => $names[$key], 'files' => self::sortFiles($files)];
+			$result[] = ['name' => $names[$key], 'files' => self::sortFiles($files, $words)];
 		}
 		usort($result, fn (array $a, array $b) => [self::sortKey($a['name']), $a['name']] <=> [self::sortKey($b['name']), $b['name']]);
 		return $result;
 	}
 
 	/**
-	 * The files below a piece of a current folder, as ``pieces()`` lists the files of a piece in
-	 * a section, so that a manager looks at a build the way the members will. Null when the
-	 * piece is no folder directly inside the current folder in the user's files.
+	 * The files of a piece of a current folder, as ``pieces()`` lists the files of a piece in
+	 * a section, so that a manager looks at a build the way the members will. They lie in the
+	 * folder of the piece itself and in the folders for PDFs, audio and videos the settings
+	 * name. The distribution reads no other folder, so old versions kept beside them are left
+	 * out here too. Null when the piece is no folder directly inside the current folder in the
+	 * user's files.
 	 *
 	 * @return list<array{fileId: int, name: string, label: string, kind: string, path: string}>|null
 	 */
@@ -124,25 +128,30 @@ class Catalog {
 		if (!$folder instanceof Folder || $folder->getParent()->getId() !== $workspace) {
 			return null;
 		}
-		/** @var list<array{file: File, kind: string, folders: list<string>}> $found */
-		$found = [];
-		$this->walk($folder, [], $found);
+		$names = $this->workspaces->get($workspace)['names'];
 		$files = [];
-		foreach ($found as $entry) {
-			$path = $userFolder->getRelativePath($entry['file']->getPath());
-			if ($path === null) {
+		foreach (array_unique(['', $names['pdfPath'], $names['audioPath'], $names['videoPath']]) as $inner) {
+			$place = $inner === '' ? $folder : ($folder->nodeExists($inner) ? $folder->get($inner) : null);
+			if (!$place instanceof Folder) {
 				continue;
 			}
-			$fileName = $entry['file']->getName();
-			$files[] = [
-				'fileId' => $entry['file']->getId(),
-				'name' => $fileName,
-				'label' => PieceNames::labelOf($fileName),
-				'kind' => $entry['kind'],
-				'path' => $path,
-			];
+			foreach ($place->getDirectoryListing() as $node) {
+				$fileName = $node->getName();
+				$kind = PieceNames::kindOf($fileName);
+				$path = $userFolder->getRelativePath($node->getPath());
+				if (!$node instanceof File || $kind === null || $path === null) {
+					continue;
+				}
+				$files[] = [
+					'fileId' => $node->getId(),
+					'name' => $fileName,
+					'label' => PieceNames::labelOf($fileName),
+					'kind' => $kind,
+					'path' => $path,
+				];
+			}
 		}
-		return self::sortFiles($files);
+		return self::sortFiles($files, [$names['scoreName'], $names['bandName']]);
 	}
 
 	/**
@@ -207,14 +216,32 @@ class Catalog {
 	}
 
 	/**
-	 * Sheets first, then recordings, videos and MIDIs, each by label.
+	 * Sheets first, then recordings, videos and MIDIs, each by label. The full score and the
+	 * band lead their kind, because the first sheet stands for the piece and the first
+	 * recording plays to a sheet without one of its own. They carry one of the words, also
+	 * before a variant in parentheses and after the rest of a piece name with a separator in
+	 * it, or no label at all.
 	 *
 	 * @param list<array{fileId: int, name: string, label: string, kind: string, path: string}> $files
+	 * @param list<string> $words for the full score and the band
 	 * @return list<array{fileId: int, name: string, label: string, kind: string, path: string}>
 	 */
-	private static function sortFiles(array $files): array {
-		usort($files, fn (array $a, array $b) => [self::KIND_ORDER[$a['kind']], self::sortKey($a['label']), $a['name']]
-			<=> [self::KIND_ORDER[$b['kind']], self::sortKey($b['label']), $b['name']]);
+	private static function sortFiles(array $files, array $words): array {
+		$words = array_map(self::sortKey(...), array_filter($words, fn (string $word) => $word !== ''));
+		$rank = function (string $label) use ($words): int {
+			$plain = trim(preg_replace('/\s*\([^)]*\)$/u', '', $label) ?? $label);
+			foreach ($words as $word) {
+				if ($plain === $word || str_ends_with($plain, ' - ' . $word)) {
+					return 0;
+				}
+			}
+			return $plain === '' ? 1 : 2;
+		};
+		$order = function (array $file) use ($rank): array {
+			$label = self::sortKey($file['label']);
+			return [self::KIND_ORDER[$file['kind']], $rank($label), $label, $file['name']];
+		};
+		usort($files, fn (array $a, array $b) => $order($a) <=> $order($b));
 		return $files;
 	}
 

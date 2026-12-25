@@ -71,6 +71,8 @@ class Files:
     async def move(self, source: str, target: str, overwrite: bool = False) -> None:
         self.calls.append(("move", source, target))
         source, target = source.strip("/"), target.strip("/")
+        if target in self.tree and not overwrite:
+            raise NextcloudException(412, reason="Precondition Failed")
         for path in [p for p in self.tree if p == source or p.startswith(source + "/")]:
             self.tree[target + path[len(source) :]] = self.tree.pop(path)
 

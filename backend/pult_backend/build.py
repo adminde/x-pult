@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from xsatz.audio import render_audio
 from xsatz.config import Settings
+from xsatz.distribute import BAND, SCORE, target_name
 from xsatz.parts import MAX_PAGES, render_parts
 from xsatz.render import default_style, render
 from xsatz.theme import parse_color, stamp_logo
@@ -38,16 +39,50 @@ async def find_source(remote: Remote, piece: PurePosixPath, folder: str = "") ->
 
 def target_of(file: Path, piece: PurePosixPath, settings: Settings) -> PurePosixPath:
     """Where a file of the build goes: MP3s and MIDIs into the folder for audio, the rest into
-    the one for PDFs, both inside the folder of the piece as X-Satz collects them."""
+    the one for PDFs, both inside the folder of the piece as X-Satz collects them.
+
+    X-Satz sets the score and the band under the name of the piece alone. They get the names
+    they have in the sections, so that a build replaces files that carry these names already.
+    Next to them it would leave a second score, and the distribution refuses a piece with two.
+    """
     names = settings.distribute
-    folder = names.audio_path if file.suffix.lower() in AUDIO else names.pdf_path
-    return piece / folder / file.name if folder else piece / file.name
+    audio = file.suffix.lower() in AUDIO
+    name = file.name
+    if file.stem == piece.name:
+        name = target_name(names, piece.name, BAND if audio else SCORE, "", file.suffix.lstrip("."))
+    return piece / (names.audio_path if audio else names.pdf_path) / name
+
+
+async def refuse_two_names(remote: Remote, piece: PurePosixPath, settings: Settings) -> None:
+    """Fails when the score or the band lies in the piece under its plain name and under the one
+    with the word of the settings.
+
+    The distribution refuses such a piece, and nobody but the manager knows which of the two
+    files may go. Said before the build, it does not cost minutes of setting first.
+    """
+    for suffix in (".pdf", ".mp3"):
+        file = Path(piece.name + suffix)
+        target = target_of(file, piece, settings)
+        plain = target.with_name(file.name)
+        if plain != target and await remote.exists(plain) and await remote.exists(target):
+            raise BuildFailed(
+                f"{plain.name} and {target.name} are the same file under two names. "
+                "Delete the one you do not need and build the piece again."
+            )
+
+
+async def take_over(remote: Remote, plain: PurePosixPath, target: PurePosixPath) -> None:
+    """Gives ``plain``, the score or the band of a build from before the settings had words for
+    them, the name ``target`` of this build, which then writes a new version of it."""
+    if plain != target and await remote.exists(plain) and not await remote.exists(target):
+        await remote.move(plain, target)
 
 
 async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: Log) -> dict:
     """Sets the piece of ``job`` in ``work`` and uploads what came out. Returns the files."""
     piece = PurePosixPath(job["piece"])
     source = await find_source(remote, piece, job.get("musicxmlPath", ""))
+    await refuse_two_names(remote, piece, settings)
     local = work / "source" / source.name
     local.parent.mkdir()
     await remote.download(source, local)
@@ -66,9 +101,11 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     titles = score.prepared.titles if score.prepared else None
     if settings.logo:
         block = [titles.label, *titles.lines] if titles else []
-        stamp = await asyncio.to_thread(stamp_logo, score.outputs[0], settings.logo, color, title_block=block)
+        stamp = await asyncio.to_thread(
+            stamp_logo, score.outputs[0], settings.logo, color, title_block=block, rules=settings.rules
+        )
         warnings += stamp.warnings
-    without_bars = [] if score.positions else [score.outputs[0].name]
+    without_bars = [] if score.positions else [score.outputs[0]]
     files += score.outputs
     if score.mscz:
         files.append(score.mscz)
@@ -83,16 +120,23 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     for part, margin, fits in documents:
         if settings.logo:
             stamp = await asyncio.to_thread(
-                stamp_logo, part.output, settings.logo, color, margin=margin, title_block=[part.name, *lines]
+                stamp_logo,
+                part.output,
+                settings.logo,
+                color,
+                margin=margin,
+                title_block=[part.name, *lines],
+                rules=settings.rules,
             )
             warnings += stamp.warnings
         if fits and part.pages > MAX_PAGES:
             warnings.append(f"{part.name} needs more than {MAX_PAGES} pages")
         if not part.positions:
-            without_bars.append(part.output.name)
+            without_bars.append(part.output)
         files += [path for path in (part.output, part.mscz) if path]
     if without_bars:
-        warnings.append(f"These sheets do not tell where their bars stand: {', '.join(without_bars)}")
+        names = ", ".join(target_of(file, piece, settings).name for file in without_bars)
+        warnings.append(f"These sheets do not tell where their bars stand: {names}")
     await log.line(f"Set {len(parts.parts)} parts" + (f" and {len(parts.groups)} group scores" if parts.groups else ""))
 
     await soundfonts.fetch(job, remote, log, soundfonts.FOLDER)
@@ -104,10 +148,19 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
         files += [path for path in (mix.mp3, mix.midi) if path]
     await log.line(f"Recorded the band and {len(audio.practice)} practice files")
 
-    uploaded = []
+    targets: dict[PurePosixPath, Path] = {}
+    # Some storages and the distribution tell no names apart that differ only in case.
+    taken: set[str] = set()
     for file in dict.fromkeys(path for path in files if path.exists()):
         target = target_of(file, piece, settings)
+        if str(target).casefold() in taken:
+            raise BuildFailed(f"A part has the name of the score or the band, both would be {target.name}")
+        taken.add(str(target).casefold())
+        targets[target] = file
+    uploaded = []
+    for target, file in targets.items():
         await remote.makedirs(target.parent)
+        await take_over(remote, target.with_name(file.name), target)
         await remote.upload(file, target)
         uploaded.append(str(target))
     for warning in warnings:

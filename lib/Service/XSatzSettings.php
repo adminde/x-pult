@@ -32,7 +32,10 @@ class XSatzSettings {
 		$document = $this->workspaces->get($fileId);
 		$data = [];
 		if ($document['theme']['color'] !== '') {
-			$data['theme'] = ['color' => $document['theme']['color']];
+			$data['theme']['color'] = $document['theme']['color'];
+		}
+		if ($document['theme']['rules']) {
+			$data['theme']['rules'] = true;
 		}
 		$data['output'] = $document['output'];
 		$audio = $this->audio($this->settings->sound(), $document['tags']);
