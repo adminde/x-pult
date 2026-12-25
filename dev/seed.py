@@ -92,6 +92,8 @@ DESKS = "Desks"
 CURRENT_SECTIONS = {"Front desk": (["Trumpet 1"], []), "Score desk": ([], ["score", "band"])}
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
+# A full score in landscape, for the tiles that take two fields.
+LANDSCAPE_PDFS = {"March - Score.pdf"}
 # PDFs that are a scanned image instead of text, like sheets a band scans from paper.
 SCANNED_PDFS = {"Polka_Hi-Hat.pdf"}
 # Nextcloud puts this video into every new account, so the seed needs no video of its own.
@@ -272,10 +274,11 @@ def musicxml(title: str, part: str) -> bytes:
     ).encode()
 
 
-def pdf(text: str, pages: int = 1) -> bytes:
+def pdf(text: str, pages: int = 1, landscape: bool = False) -> bytes:
     """An A4 PDF whose pages show the file name and their number, so a test can see which
     file and which page opened."""
     escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    width, height = (842, 595) if landscape else (595, 842)
     # Objects 1 and 2 are the catalog and the page tree, 3 the font, then a page and its
     # content stream for every page.
     page_ids = [4 + 2 * index for index in range(pages)]
@@ -285,10 +288,10 @@ def pdf(text: str, pages: int = 1) -> bytes:
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
     ]
     for number, page_id in enumerate(page_ids, start=1):
-        stream = f"BT /F1 24 Tf 72 760 Td ({escaped} - page {number}) Tj ET".encode("cp1252")
+        stream = f"BT /F1 24 Tf 72 {height - 82} Td ({escaped} - page {number}) Tj ET".encode("cp1252")
         objects.append(
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>"
-            % (page_id + 1)
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>"
+            % (width, height, page_id + 1)
         )
         objects.append(b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream")
     return pdf_from_objects(objects)
@@ -345,7 +348,7 @@ def mp3(seconds: int = 3) -> bytes:
 def content(name: str, env: dict[str, str]) -> bytes | None:
     suffix = name.rsplit(".", 1)[-1].lower()
     if suffix == "pdf":
-        return scanned_pdf() if name in SCANNED_PDFS else pdf(name, PDF_PAGES.get(name, 1))
+        return scanned_pdf() if name in SCANNED_PDFS else pdf(name, PDF_PAGES.get(name, 1), name in LANDSCAPE_PDFS)
     if suffix == "mp3":
         return mp3()
     if suffix == "mp4":

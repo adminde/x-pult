@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div ref="frame" class="pdf-thumbnail" data-testid="pdf-thumbnail">
+	<div ref="frame" class="pdf-thumbnail" :class="{ 'pdf-thumbnail--wide': wide }" data-testid="pdf-thumbnail">
 		<!-- The canvas goes into a box of its own, which Vue leaves empty, so that drawing does
 			not take away the placeholder that Vue removes itself. -->
 		<div ref="box" class="pdf-thumbnail__canvas" />
@@ -20,16 +20,34 @@ const props = defineProps({
 	url: { type: String, required: true },
 })
 
-// The width of a tile in CSS pixels; the canvas is drawn for it and scaled down by CSS.
+// The width of an upright page in CSS pixels; a page in landscape has twice the width.
 const WIDTH = 200
+// The least width such a page is drawn with, in pixels of the screen. pdf.js draws no line thinner
+// than a pixel, so drawn at the size of a tile the lines of a staff run together into black bars.
+// Drawn larger and shrunk they turn grey, as on paper seen from afar.
+const DRAWN_WIDTH = 800
 
 const frame = ref(null)
 const box = ref(null)
 const drawn = ref(false)
+const wide = ref(false)
 
 let observer = null
 let task = null
 let unmounted = false
+
+// Shrinks a canvas by half at most, down to the width. A browser that shrinks by more at once
+// skips pixels, and with them some lines of a staff.
+function shrunk(canvas, width) {
+	const smaller = document.createElement('canvas')
+	smaller.width = Math.max(width, Math.ceil(canvas.width / 2))
+	smaller.height = Math.round(canvas.height * smaller.width / canvas.width)
+	smaller.getContext('2d').drawImage(canvas, 0, 0, smaller.width, smaller.height)
+	// Phones have little memory for canvases and free it late, unless the canvas is empty.
+	canvas.width = 0
+	canvas.height = 0
+	return smaller
+}
 
 // The first page is drawn by pdf.js in the browser instead of taken from Nextcloud's
 // previews, because a server draws PDF previews only with an extra provider that the
@@ -40,10 +58,19 @@ async function draw() {
 	try {
 		const doc = await task.promise
 		const page = await doc.getPage(1)
-		const canvas = await drawPage(page, WIDTH / page.getViewport({ scale: 1 }).width)
+		const paper = page.getViewport({ scale: 1 })
+		// A page that is only a little wider than high fits an upright tile better.
+		wide.value = paper.width > 1.2 * paper.height
+		const fields = wide.value ? 2 : 1
+		const ratio = window.devicePixelRatio || 1
+		const width = Math.round(fields * WIDTH * ratio)
+		let canvas = await drawPage(page, Math.max(fields * DRAWN_WIDTH, width) / ratio / paper.width)
+		while (canvas.width > width) {
+			canvas = shrunk(canvas, width)
+		}
 		if (!unmounted) {
 			canvas.style.width = '100%'
-			canvas.style.height = 'auto'
+			canvas.style.height = '100%'
 			box.value.replaceChildren(canvas)
 			drawn.value = true
 		}
@@ -90,8 +117,13 @@ onBeforeUnmount(() => {
 }
 
 .pdf-thumbnail__canvas {
-	align-self: flex-start;
 	width: 100%;
+	height: 100%;
+}
+
+/* A page in landscape, such as a full score. */
+.pdf-thumbnail--wide {
+	aspect-ratio: 297 / 210;
 }
 
 .pdf-thumbnail__canvas:empty {
@@ -100,5 +132,8 @@ onBeforeUnmount(() => {
 
 .pdf-thumbnail__canvas :deep(canvas) {
 	display: block;
+	/* Paper of another shape than A4 shows whole. */
+	object-fit: contain;
+	object-position: top;
 }
 </style>

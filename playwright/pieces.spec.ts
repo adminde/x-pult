@@ -96,6 +96,51 @@ test('a scanned sheet shows its image in the tile, and the list logs no errors',
 	expect(errors).toEqual([])
 })
 
+test('a sheet in landscape takes two fields and is as high as an upright one', async ({ page }) => {
+	await login(page, 'admin')
+	await page.goto('apps/pult/')
+	await navigation(page).getByRole('link', { name: 'Conductor' }).click()
+	const tiles = page.getByTestId('pieces').getByTestId('pdf-thumbnail')
+	await expect(tiles.locator('canvas')).toHaveCount(2)
+
+	for (const viewport of [{ width: 1360, height: 850 }, { width: 390, height: 800 }]) {
+		await page.setViewportSize(viewport)
+		await expect(async () => {
+			const [score, upright] = await tiles.evaluateAll((all) => all.map((tile) => tile.getBoundingClientRect().toJSON()))
+			expect(Math.abs(score.width / upright.width - 2)).toBeLessThan(0.05)
+			expect(Math.abs(score.height - upright.height)).toBeLessThan(3)
+			expect(score.right).toBeLessThanOrEqual(viewport.width)
+		}).toPass()
+	}
+})
+
+test('a piece of the same name shows its own sheet after a change of the section', async ({ page }) => {
+	await login(page, 'admin')
+	await page.goto('apps/pult/')
+	const march = page.getByTestId('pieces').getByRole('listitem').filter({ hasText: 'March' })
+	const wide = () => march.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width > canvas.height)
+	for (const [section, landscape] of [['Percussion', false], ['Conductor', true], ['Percussion', false]] as const) {
+		await navigation(page).getByRole('link', { name: section }).click()
+		await expect(page.getByRole('heading', { name: section })).toBeVisible()
+		await expect.poll(wide).toBe(landscape)
+	}
+})
+
+for (const deviceScaleFactor of [1, 1.5, 3]) {
+	test.describe(`on a screen with ${deviceScaleFactor} pixels per CSS pixel`, () => {
+		test.use({ deviceScaleFactor })
+
+		test('a tile keeps no more pixels than it shows', async ({ page }) => {
+			await login(page, 'admin')
+			await page.goto('apps/pult/')
+			await navigation(page).getByRole('link', { name: 'Conductor' }).click()
+			const canvases = page.getByTestId('pieces').getByTestId('pdf-thumbnail').locator('canvas')
+			await expect.poll(() => canvases.evaluateAll((all: HTMLCanvasElement[]) => all.map((canvas) => canvas.width)))
+				.toEqual([400 * deviceScaleFactor, 200 * deviceScaleFactor])
+		})
+	})
+}
+
 test('last chosen section is preselected after reload', async ({ page }) => {
 	await login(page, 'admin')
 	await page.goto('apps/pult/')
