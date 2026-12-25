@@ -216,7 +216,9 @@ function pauseOthers(event) {
 	bottom: 0;
 	z-index: 2;
 	margin: auto calc(-1 * var(--pult-padding-right, 0px)) calc(-1 * var(--pult-padding-bottom, 0px)) calc(-1 * var(--pult-padding-left, 0px));
-	padding: 8px var(--pult-padding-right, 8px) 8px var(--pult-padding-left, 8px);
+	/* The same at both ends: the left one of the page only makes room for the button of the
+	   navigation at its top. */
+	padding: 8px var(--pult-padding-right, 8px);
 	background: var(--color-main-background);
 	border-top: 1px solid var(--color-border);
 	box-shadow: 0 -2px 6px var(--color-box-shadow);

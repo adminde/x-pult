@@ -7,7 +7,7 @@
 		<p v-if="tracks.length === 0" class="media-player__empty">
 			{{ t('pult', 'No recordings for this piece.') }}
 		</p>
-		<template v-else>
+		<div v-else class="media-player__row">
 			<!-- After a choice the selects give up the focus, so that the keys of a page turner
 				turn the pages instead of changing the choice. -->
 			<label class="media-player__field media-player__field--track">
@@ -34,7 +34,7 @@
 				:aria-label="labelOf(selected)"
 				preload="metadata"
 				@loadedmetadata="resume" />
-			<AudioControls class="media-player__controls" :audio="audio" />
+			<AudioControls class="media-player__controls" :audio="audio" :timing="timing" />
 			<label class="media-player__field">
 				<PlaySpeed :size="20" />
 				<span class="hidden-visually">{{ t('pult', 'Speed') }}</span>
@@ -46,7 +46,7 @@
 					</option>
 				</select>
 			</label>
-		</template>
+		</div>
 	</section>
 </template>
 
@@ -55,6 +55,7 @@ import { computed, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import PlaySpeed from 'vue-material-design-icons/PlaySpeed.vue'
 import { davUrl, labelOf } from '../files.js'
+import { fetchTiming } from '../timing.js'
 import AudioControls from './AudioControls.vue'
 
 const props = defineProps({
@@ -69,6 +70,18 @@ const audio = ref(null)
 const speed = ref(1)
 const selectedId = ref(preferredTrack()?.fileId ?? null)
 const selected = computed(() => props.tracks.find((file) => file.fileId === selectedId.value) ?? props.tracks[0])
+
+// The bars and rehearsal marks of the track, null for a recording without them. The times of
+// the last track stay until those of the next one are read, so that the controls do not
+// change back and forth between two tracks of a piece.
+const timing = ref(null)
+
+watch(() => selected.value?.path, async (path) => {
+	const found = path === undefined ? null : await fetchTiming(davUrl(path))
+	if (path === selected.value?.path) {
+		timing.value = found
+	}
+}, { immediate: true })
 
 // Where to go on when the next track has loaded: switching from the band to the own part
 // keeps the place in the piece and keeps playing.
@@ -119,9 +132,14 @@ watch(speed, (rate) => {
 </script>
 
 <style scoped>
+/* The layout follows the room of the player and not the window, because the navigation beside
+   it opens and closes. */
 .media-player {
+	container: player / inline-size;
+}
+
+.media-player__row {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px 12px;
 }
@@ -139,10 +157,18 @@ watch(speed, (rate) => {
 	min-height: var(--default-clickable-area, 44px);
 	margin: 0;
 	border: none;
+	/* The room on the right holds the arrow. Nextcloud reserves more for it with a rule that
+	   only another important one overrides. */
+	padding-inline: 8px 22px !important;
 	border-radius: calc(var(--default-clickable-area, 44px) / 2);
 	background-color: transparent;
+	background-position: right 4px center;
 	color: var(--color-main-text);
 	cursor: pointer;
+}
+
+[dir="rtl"] .media-player__field select {
+	background-position: left 4px center;
 }
 
 .media-player__field select:hover {
@@ -154,34 +180,47 @@ watch(speed, (rate) => {
 	outline-offset: 2px;
 }
 
+/* As wide as its longest option, which the browser sees to by itself, so that nothing moves
+   when another track is chosen. A very long name is cut off before it takes the room of the
+   timeline. */
 .media-player__track {
-	max-width: 40vw;
+	max-width: 25cqi;
+	text-overflow: ellipsis;
 }
 
-
-/* On a phone track, the buttons of the player and speed share the first line and the
-   timeline takes the second (see AudioControls), so the bar covers as little of the sheets
-   as it can. The track is as wide as its name allows and gives way first on the narrowest
-   phones; the buttons stand in the middle of the room between track and speed. */
-@media (max-width: 600px) {
-	.media-player {
+/* With little room, as on a phone, track, the buttons of the player and speed share the first
+   line and the timeline takes the second (see AudioControls), so the bar covers as little of
+   the sheets as it can. Track and speed get the same room, so that play stands in the middle
+   whatever the track is called; a long name is cut off. */
+@container player (max-width: 800px) {
+	.media-player__row {
 		display: grid;
-		grid-template-columns: minmax(0, max-content) 1fr auto;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 		gap: 8px 4px;
 	}
 
-	.media-player__field > .material-design-icon {
-		display: none;
+	.media-player__field {
+		gap: 2px;
+		justify-self: end;
+		min-width: 0;
 	}
 
 	.media-player__field--track {
-		min-width: 0;
+		justify-self: start;
+		max-width: 100%;
 	}
 
-	.media-player__field--track select {
-		min-width: 0;
+	/* Name and arrow line up with the ends of the timeline below, which leaves the most room
+	   for the name. */
+	.media-player__field select {
 		max-width: 100%;
-		text-overflow: ellipsis;
+		padding-inline: 0 16px !important;
+		border-radius: 0;
+		background-position: right -2px center;
+	}
+
+	[dir="rtl"] .media-player__field select {
+		background-position: left -2px center;
 	}
 }
 

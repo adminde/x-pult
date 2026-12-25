@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<!-- A circular arrow around the seconds, drawn with thin lines: the icon set has only
+	<!-- A circular arrow around the number, drawn with thin lines: the icon set has only
 		filled ones, which look heavy beside the time. The line keeps its width in pixels at
 		any size of the icon. Forward mirrors the arrow, not the number. -->
 	<svg class="skip-icon"
@@ -27,14 +27,14 @@
 			font-size="8"
 			letter-spacing="-0.3"
 			font-weight="500"
-			fill="currentColor">{{ seconds }}</text>
+			fill="currentColor">{{ amount }}</text>
 	</svg>
 </template>
 
 <script setup>
 defineProps({
-	// The seconds the button jumps, written inside the arrow.
-	seconds: { type: Number, required: true },
+	// How many seconds or bars the button jumps, written inside the arrow.
+	amount: { type: Number, required: true },
 	// Clockwise for a jump forward, anticlockwise for one back.
 	forward: { type: Boolean, default: false },
 })
