@@ -101,7 +101,9 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     titles = score.prepared.titles if score.prepared else None
     if settings.logo:
         block = [titles.label, *titles.lines] if titles else []
-        stamp = await asyncio.to_thread(stamp_logo, score.outputs[0], settings.logo, color, title_block=block)
+        stamp = await asyncio.to_thread(
+            stamp_logo, score.outputs[0], settings.logo, color, title_block=block, rules=settings.rules
+        )
         warnings += stamp.warnings
     without_bars = [] if score.positions else [score.outputs[0]]
     files += score.outputs
@@ -118,7 +120,13 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     for part, margin, fits in documents:
         if settings.logo:
             stamp = await asyncio.to_thread(
-                stamp_logo, part.output, settings.logo, color, margin=margin, title_block=[part.name, *lines]
+                stamp_logo,
+                part.output,
+                settings.logo,
+                color,
+                margin=margin,
+                title_block=[part.name, *lines],
+                rules=settings.rules,
             )
             warnings += stamp.warnings
         if fits and part.pages > MAX_PAGES:

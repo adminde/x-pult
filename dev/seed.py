@@ -447,7 +447,7 @@ def main() -> int:
             "bandName": "",
         },
         "output": {"mscz": False, "midi": False},
-        "theme": {"color": ""},
+        "theme": {"color": "", "rules": False},
         "tags": {"album": "", "artist": "", "albumArtist": "", "genre": ""},
     }
     second = admin.file_id(CURRENT)

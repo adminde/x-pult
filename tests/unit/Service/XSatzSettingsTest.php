@@ -109,6 +109,11 @@ class XSatzSettingsTest extends TestCase {
 		$this->assertSame(['brass' => ['soundfont' => 'SF', 'swell' => 0.5, 'tuba' => ['soundfont' => 'SF', 'program' => 34]]], $settings['audio']['sounds']);
 	}
 
+	public function testRulesAreSentOnlyWhenTurnedOn(): void {
+		$this->assertArrayNotHasKey('theme', $this->of([], ['theme' => ['rules' => false]]));
+		$this->assertSame(['rules' => true], $this->of([], ['theme' => ['rules' => true]])['theme']);
+	}
+
 	public function testTablesStayTablesInTheJson(): void {
 		// settings_from_dict refuses a list where it reads a table, and PHP encodes an empty or
 		// numbered array as a list.

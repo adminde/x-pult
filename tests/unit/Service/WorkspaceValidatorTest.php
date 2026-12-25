@@ -50,7 +50,7 @@ class WorkspaceValidatorTest extends TestCase {
 			'missing' => [['part' => 'Trumpet 2', 'section' => 'Trumpet 2', 'reader' => 'Trumpet 1']],
 			'names' => ['musicxmlPath' => 'Data', 'pdfPath' => 'Sheets', 'audioPath' => 'Audio', 'videoPath' => 'Video', 'scoreName' => 'Score', 'bandName' => 'Full band'],
 			'output' => ['mscz' => false, 'midi' => false],
-			'theme' => ['color' => ''],
+			'theme' => ['color' => '', 'rules' => false],
 			'tags' => ['album' => 'Marches', 'artist' => 'The Band', 'albumArtist' => 'The Band', 'genre' => 'Brass band'],
 		];
 	}
@@ -167,6 +167,19 @@ class WorkspaceValidatorTest extends TestCase {
 		$document = self::exampleDocument();
 		$document['theme']['color'] = 'blue';
 
+		$this->expectException(InvalidSettings::class);
+		$this->validator->validate($document);
+	}
+
+	public function testRulesOfTheSheetsAreOffUnlessTurnedOn(): void {
+		$document = self::exampleDocument();
+		unset($document['theme']['rules']);
+		$this->assertFalse($this->validator->validate($document)['theme']['rules']);
+
+		$document['theme']['rules'] = true;
+		$this->assertTrue($this->validator->validate($document)['theme']['rules']);
+
+		$document['theme']['rules'] = 'no';
 		$this->expectException(InvalidSettings::class);
 		$this->validator->validate($document);
 	}

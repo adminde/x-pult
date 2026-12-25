@@ -157,6 +157,9 @@
 			</div>
 
 			<div v-show="openTab === 'design'" id="panel-design" role="tabpanel" aria-labelledby="tab-design">
+				<NcCheckboxRadioSwitch v-model="document.theme.rules">
+					{{ t('pult', 'Line under the title and the running header') }}
+				</NcCheckboxRadioSwitch>
 				<div class="manage__fields">
 					<label>
 						{{ t('pult', 'Accent colour') }}
@@ -164,7 +167,7 @@
 					</label>
 				</div>
 				<p class="manage__hint">
-					{{ t('pult', 'Without an accent colour X-Satz takes the colour of the logo.') }}
+					{{ t('pult', 'X-Satz draws the line only with a logo, in the accent colour or else in the colour of the logo.') }}
 				</p>
 				<PictureField v-model:present="pictures.logo"
 					:workspace="workspace.fileId"

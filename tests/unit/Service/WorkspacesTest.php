@@ -44,6 +44,12 @@ class WorkspacesTest extends TestCase {
 		$this->assertSame(WorkspaceValidator::defaults(), $this->workspaces->get(41));
 	}
 
+	public function testStoredTablesAreFilledUpWithNewKeys(): void {
+		$this->stored['workspace_41'] = ['theme' => ['color' => '#0082c9']];
+
+		$this->assertSame(['color' => '#0082c9', 'rules' => false], $this->workspaces->get(41)['theme']);
+	}
+
 	public function testDocumentRoundTrips(): void {
 		$document = WorkspaceValidatorTest::exampleDocument();
 		$this->workspaces->save(41, $document);

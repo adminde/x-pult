@@ -12,6 +12,7 @@ from pult_backend.settings import settings_of
 from xsatz.audio import AudioResult
 from xsatz.parts import Part, PartsResult
 from xsatz.render import RenderResult
+from xsatz.theme import StampResult
 
 JOB = {
     "id": 5,
@@ -115,3 +116,17 @@ def test_a_part_with_the_word_of_the_score_fails_before_anything_is_written(tmp_
     settings = {"distribute": {"score_name": word}}
     with pytest.raises(module.BuildFailed, match="Etude - Tuba.pdf"):
         run(tmp_path, monkeypatch, ALL, settings)
+
+
+@pytest.mark.parametrize(("theme", "rules"), [({}, False), ({"rules": True}, True)])
+def test_every_sheet_gets_the_rules_as_the_folder_wants_them(tmp_path, monkeypatch, theme, rules):
+    stamped = []
+
+    def stamp_logo(pdf, logo, color=None, **options):
+        stamped.append((pdf.name, options["rules"]))
+        return StampResult(pdf, logo, 1, 0, (0, 0, 0))
+
+    monkeypatch.setattr(module, "stamp_logo", stamp_logo)
+    run(tmp_path, monkeypatch, ALL, {"theme": {"logo_path": "logo.png", **theme}})
+
+    assert dict(stamped) == dict.fromkeys(ALL, rules)

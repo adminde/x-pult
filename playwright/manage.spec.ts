@@ -117,6 +117,7 @@ test('the manager saves the settings of a current folder and finds them after a 
 	await page.getByLabel('Folder for PDFs').fill('Sheets')
 	await openTab(page, 'Design')
 	await page.getByLabel('Accent colour').fill('#0082C9')
+	await page.getByText('Line under the title and the running header').click()
 	await save(page)
 	await expect(page.getByText('Settings saved', { exact: true })).toBeVisible()
 
@@ -130,6 +131,7 @@ test('the manager saves the settings of a current folder and finds them after a 
 	await expect(page.getByLabel('Score name')).toHaveValue('Score')
 	await openTab(page, 'Design')
 	await expect(page.getByLabel('Accent colour')).toHaveValue('#0082c9')
+	await expect(page.getByRole('checkbox', { name: 'Line under the title and the running header' })).toBeChecked()
 })
 
 test('a group named like the score is refused with a message', async ({ page }) => {
