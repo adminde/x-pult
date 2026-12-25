@@ -68,6 +68,7 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
         block = [titles.label, *titles.lines] if titles else []
         stamp = await asyncio.to_thread(stamp_logo, score.outputs[0], settings.logo, color, title_block=block)
         warnings += stamp.warnings
+    without_bars = [] if score.positions else [score.outputs[0].name]
     files += score.outputs
     if score.mscz:
         files.append(score.mscz)
@@ -87,7 +88,11 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
             warnings += stamp.warnings
         if fits and part.pages > MAX_PAGES:
             warnings.append(f"{part.name} needs more than {MAX_PAGES} pages")
+        if not part.positions:
+            without_bars.append(part.output.name)
         files += [path for path in (part.output, part.mscz) if path]
+    if without_bars:
+        warnings.append(f"These sheets do not tell where their bars stand: {', '.join(without_bars)}")
     await log.line(f"Set {len(parts.parts)} parts" + (f" and {len(parts.groups)} group scores" if parts.groups else ""))
 
     await soundfonts.fetch(job, remote, log, soundfonts.FOLDER)
