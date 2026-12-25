@@ -181,16 +181,17 @@ watch(speed, (rate) => {
 }
 
 /* As wide as its longest option, which the browser sees to by itself, so that nothing moves
-   when another track is chosen. */
+   when another track is chosen. A very long name is cut off before it takes the room of the
+   timeline. */
 .media-player__track {
-	max-width: 40vw;
+	max-width: 25cqi;
 	text-overflow: ellipsis;
 }
 
-/* With little room, as on a phone, track, the buttons of the player and speed share the first line and the
-   timeline takes the second (see AudioControls), so the bar covers as little of the sheets
-   as it can. Track and speed get the same room, so that play stands in the middle of the
-   screen whatever the track is called; a long name is cut off. */
+/* With little room, as on a phone, track, the buttons of the player and speed share the first
+   line and the timeline takes the second (see AudioControls), so the bar covers as little of
+   the sheets as it can. Track and speed get the same room, so that play stands in the middle
+   whatever the track is called; a long name is cut off. */
 @container player (max-width: 800px) {
 	.media-player__row {
 		display: grid;

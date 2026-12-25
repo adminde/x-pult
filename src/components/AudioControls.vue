@@ -49,7 +49,7 @@
 			</NcButton>
 		</div>
 		<div class="audio-controls__timeline">
-			<div class="audio-controls__slider" :class="{ 'audio-controls__slider--marks': marks.length > 0 }">
+			<div class="audio-controls__slider" :class="{ 'audio-controls__slider--bars': timing }">
 				<template v-for="(mark, index) in marks" :key="index">
 					<!-- The start of the recording needs no tick. -->
 					<span v-if="mark.start > 0"
@@ -104,7 +104,7 @@
 						@keydown.enter="$event.target.blur()"
 						@keydown.esc.stop="typed = null; $event.target.blur()"
 						@blur="goToTyped">
-					<span aria-hidden="true" data-testid="last-bar">/{{ timing.bars.at(-1).number }}</span>
+					<span aria-hidden="true" data-testid="last-bar">/{{ lastNumber }}</span>
 				</label>
 			</div>
 		</div>
@@ -201,6 +201,9 @@ function skip(direction) {
 }
 
 const barNumber = computed(() => props.timing?.bars[indexAt(props.timing.bars, position.value)]?.number ?? '–')
+// The highest number and not the one of the last bar, because a score may start its numbers again.
+const lastNumber = computed(() => (props.timing?.bars ?? []).map(({ number }) => number)
+	.reduce((highest, number) => (parseInt(number) > (parseInt(highest) || 0) ? number : highest), '–'))
 // The longest number sets the width of the field, so that it keeps its size while playing.
 const digits = computed(() => Math.max(2, ...(props.timing?.bars ?? []).map(({ number }) => number.length)))
 
@@ -400,13 +403,14 @@ function clock(seconds) {
 	container: slider / inline-size;
 }
 
-/* The names take a line above the track. */
-.audio-controls__slider--marks {
+/* The names take a line above the track. It stays without names, too, because the time beside
+   it stands on the same line. */
+.audio-controls__slider--bars {
 	align-items: flex-end;
 	height: 40px;
 }
 
-.audio-controls__slider--marks .audio-controls__position {
+.audio-controls__slider--bars .audio-controls__position {
 	min-height: 0;
 	height: 28px;
 }

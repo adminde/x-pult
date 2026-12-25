@@ -120,7 +120,9 @@ test('the bar does not move or grow when it is typed into', async ({ page }) => 
 		await bar(page).press('Escape')
 		expect(await boxes()).toEqual(before)
 	}
-	// The whole number shows.
+	// The whole number shows, also the longest.
+	await seek(page, 58)
+	await expect(bar(page)).toHaveValue('24')
 	expect(await bar(page).evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
 	// Safari on the iPhone zooms the page into a field with smaller letters.
 	expect(await bar(page).evaluate((element) => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16)
@@ -220,6 +222,51 @@ test('the timeline keeps room at every width and nothing overlaps', async ({ pag
 	}
 })
 
+test('a long name of a track leaves the timeline its room', async ({ page }) => {
+	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3(MEDLEY))
+	await openMarch(page)
+	await expect(bar(page)).toBeVisible()
+	await page.getByTestId('track').evaluate((select: HTMLSelectElement) => {
+		select.options[select.selectedIndex].text = 'Second trumpets and flugelhorns with a very long name'
+	})
+	for (const width of [1280, 1150, 1000, 375]) {
+		await page.setViewportSize({ width, height: 812 })
+		await expect.poll(async () => (await position(page).boundingBox())!.width, { message: `at ${width}` }).toBeGreaterThan(170)
+	}
+})
+
+test('without rehearsal marks the bar is level with the timeline as well', async ({ page }) => {
+	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3({ bars: MEDLEY.bars }))
+	await openMarch(page)
+	await expect(bar(page)).toBeVisible()
+	for (const width of [1280, 375]) {
+		await page.setViewportSize({ width, height: 812 })
+		const field = (await bar(page).boundingBox())!
+		const timeline = (await position(page).boundingBox())!
+		expect(field.y + field.height / 2 + 1, `at ${width}`).toBeCloseTo(timeline.y + timeline.height / 2, 0)
+	}
+})
+
+test('when numbers start again the total is the highest of them', async ({ page }) => {
+	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3({ bars: [['1', 0], ['2', 5], ['3', 10], ['1', 20], ['2', 30]] }))
+	await openMarch(page)
+
+	await expect(player(page).getByTestId('last-bar')).toHaveText('/3')
+})
+
+test('a phone that is locked while a number is typed does not jump', async ({ page }) => {
+	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3(MEDLEY))
+	await openMarch(page)
+	await seek(page, 40)
+
+	await bar(page).fill('1')
+	await page.evaluate(() => { document.hasFocus = () => false })
+	await bar(page).blur()
+
+	await expect(bar(page)).not.toHaveValue('1')
+	expect(await time(page)).toBeCloseTo(40, 1)
+})
+
 test('on a short timeline the ticks stay and only the current mark shows its name', async ({ page }) => {
 	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3(MEDLEY))
 	await openMarch(page)
@@ -296,6 +343,9 @@ test('times that arrive after the track has changed are not shown', async ({ pag
 	const tag = page.waitForResponse((response) => /Trumpet%201\.mp3$/.test(response.url()) && /^bytes=10-\d+$/.test(response.request().headers().range ?? ''))
 	release()
 	await (await tag).finished()
+
+	// Nothing shows that the player has read the late answer, so it gets the time to do so.
+	await page.waitForTimeout(500)
 
 	await expect(player(page).getByRole('button', { name: 'Forward 10 seconds' })).toBeVisible()
 	await expect(bar(page)).toHaveCount(0)
