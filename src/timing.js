@@ -2,14 +2,16 @@
  * SPDX-FileCopyrightText: 2026 X-Pult contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * The times of the bars and rehearsal marks that X-Satz writes into its MP3s. They stand in
- * the ID3 tag at the start of the file, so the browser reads them there itself: the bars as
- * JSON in a text frame, the rehearsal marks as chapters listed by a table of contents.
+ * The times of the bars, tempo and rehearsal marks that X-Satz writes into its MP3s. They
+ * stand in the ID3 tag at the start of the file, so the browser reads them there itself: the
+ * bars and the tempo marks as JSON in a text frame each, the rehearsal marks as chapters
+ * listed by a table of contents.
  */
 
-// The names X-Satz gives its frame of bars and its table of contents. Chapters written by
-// other programs are not rehearsal marks and stay out.
+// The names X-Satz gives its frames of bars and tempo marks and its table of contents.
+// Chapters written by other programs are not rehearsal marks and stay out.
 const BARS_FRAME = 'X-Satz bars'
+const TEMPI_FRAME = 'X-Satz tempi'
 const TOC_ID = 'toc'
 
 const HEADER_SIZE = 10
@@ -20,7 +22,9 @@ const MAX_TAG_SIZE = 6 * 1024 * 1024
 /**
  * @typedef {{ number: string, start: number }} Bar a bar in the order it is played
  * @typedef {{ title: string, start: number }} Mark a rehearsal mark
- * @typedef {{ bars: Bar[], marks: Mark[] }} Timing the times in seconds
+ * @typedef {{ perMinute: number, start: number }} Tempo a tempo mark with the number the score
+ *   writes, whatever note value it counts
+ * @typedef {{ bars: Bar[], marks: Mark[], tempi: Tempo[] }} Timing the times in seconds
  */
 
 /**
@@ -77,6 +81,7 @@ function tagSize(header) {
  */
 function parseTiming(bytes) {
 	let bars = []
+	let tempi = []
 	let listed = []
 	const chapters = new Map()
 	for (const { id, data } of frames(bytes)) {
@@ -84,6 +89,8 @@ function parseTiming(bytes) {
 			const [description, value] = texts(data)
 			if (description === BARS_FRAME) {
 				bars = JSON.parse(value).map(([number, start]) => ({ number: String(number), start: seconds(start) }))
+			} else if (description === TEMPI_FRAME) {
+				tempi = JSON.parse(value).map(([start, perMinute]) => ({ perMinute: positive(perMinute), start: seconds(start) }))
 			}
 		} else if (id === 'CTOC') {
 			const { name, rest } = named(data)
@@ -106,7 +113,7 @@ function parseTiming(bytes) {
 		return null
 	}
 	const marks = listed.map((name) => chapters.get(name)).filter((mark) => mark !== undefined)
-	return { bars, marks: marks.sort((one, other) => one.start - other.start) }
+	return { bars, marks: marks.sort((one, other) => one.start - other.start), tempi }
 }
 
 function* frames(bytes) {
@@ -175,10 +182,17 @@ function seconds(milliseconds) {
 	return milliseconds / 1000
 }
 
+function positive(perMinute) {
+	if (!(Number.isFinite(perMinute) && perMinute > 0)) {
+		throw new Error(`"${perMinute}" is not a tempo`)
+	}
+	return perMinute
+}
+
 /**
- * The index of the last bar or mark that has started at a time, -1 before the first one.
+ * The index of the last bar, mark or tempo that has started at a time, -1 before the first one.
  *
- * @param {{ start: number }[]} list bars or marks in the order they are played
+ * @param {{ start: number }[]} list bars, marks or tempi in the order they are played
  * @param {number} time the time in seconds
  * @return {number}
  */

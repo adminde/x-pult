@@ -35,17 +35,10 @@
 				preload="metadata"
 				@loadedmetadata="resume" />
 			<AudioControls class="media-player__controls" :audio="audio" :timing="timing" />
-			<label class="media-player__field">
-				<PlaySpeed :size="20" />
-				<span class="hidden-visually">{{ t('pult', 'Speed') }}</span>
-				<select data-testid="speed"
-					class="media-player__speed"
-					@change="speed = SPEEDS[$event.target.selectedIndex]; $event.target.blur()">
-					<option v-for="rate in SPEEDS" :key="rate" :value="rate" :selected="rate === speed">
-						{{ Math.round(rate * 100) }} %
-					</option>
-				</select>
-			</label>
+			<SpeedField v-model="speed"
+				class="media-player__field"
+				:audio="audio"
+				:tempi="timing?.tempi ?? []" />
 		</div>
 	</section>
 </template>
@@ -53,10 +46,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
-import PlaySpeed from 'vue-material-design-icons/PlaySpeed.vue'
 import { davUrl, labelOf } from '../files.js'
 import { fetchTiming } from '../timing.js'
 import AudioControls from './AudioControls.vue'
+import SpeedField from './SpeedField.vue'
 
 const props = defineProps({
 	tracks: { type: Array, required: true },
@@ -64,14 +57,12 @@ const props = defineProps({
 	part: { type: String, default: '' },
 })
 
-const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25]
-
 const audio = ref(null)
 const speed = ref(1)
 const selectedId = ref(preferredTrack()?.fileId ?? null)
 const selected = computed(() => props.tracks.find((file) => file.fileId === selectedId.value) ?? props.tracks[0])
 
-// The bars and rehearsal marks of the track, null for a recording without them. The times of
+// The bars, tempo and rehearsal marks of the track, null for a recording without them. The times of
 // the last track stay until those of the next one are read, so that the controls do not
 // change back and forth between two tracks of a piece.
 const timing = ref(null)
@@ -153,7 +144,7 @@ watch(speed, (rate) => {
 /* The selects look like the tertiary buttons of the bar: no fill and no border of their
    own, only the hover background of a button, so the bar does not draw the eye from the
    sheets. */
-.media-player__field select {
+.media-player__field :deep(select) {
 	min-height: var(--default-clickable-area, 44px);
 	margin: 0;
 	border: none;
@@ -167,15 +158,15 @@ watch(speed, (rate) => {
 	cursor: pointer;
 }
 
-[dir="rtl"] .media-player__field select {
+[dir="rtl"] .media-player__field :deep(select) {
 	background-position: left 4px center;
 }
 
-.media-player__field select:hover {
+.media-player__field :deep(select):hover {
 	background-color: var(--color-background-hover);
 }
 
-.media-player__field select:focus-visible {
+.media-player__field :deep(select):focus-visible {
 	outline: 2px solid var(--color-primary-element);
 	outline-offset: 2px;
 }
@@ -212,14 +203,14 @@ watch(speed, (rate) => {
 
 	/* Name and arrow line up with the ends of the timeline below, which leaves the most room
 	   for the name. */
-	.media-player__field select {
+	.media-player__field :deep(select) {
 		max-width: 100%;
 		padding-inline: 0 16px !important;
 		border-radius: 0;
 		background-position: right -2px center;
 	}
 
-	[dir="rtl"] .media-player__field select {
+	[dir="rtl"] .media-player__field :deep(select) {
 		background-position: left -2px center;
 	}
 }

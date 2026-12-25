@@ -85,25 +85,13 @@
 			</div>
 			<div class="audio-controls__place" :class="{ 'audio-controls__place--bars': timing }">
 				<span class="audio-controls__time" data-testid="time">{{ clock(position) }} / {{ clock(duration) }}</span>
-				<!-- One field shows the bar and takes the bar to go to, so that nothing moves when it
-					is tapped. It empties then, with the bar being played as its placeholder. Leaving
-					it jumps, because the number keyboard of a phone has no Enter. -->
 				<label v-if="timing" class="audio-controls__bar">
 					<span aria-hidden="true">{{ t('pult', 'Bar:') }}</span>
-					<input type="text"
+					<NumberField :value="barNumber"
+						:digits="digits"
+						:label="t('pult', 'Go to bar')"
 						inputmode="numeric"
-						autocomplete="off"
-						class="audio-controls__number"
-						:style="{ '--pult-digits': digits }"
-						:value="typed ?? barNumber"
-						:placeholder="barNumber"
-						:aria-label="t('pult', 'Go to bar')"
-						:title="t('pult', 'Go to bar')"
-						@focus="typed = ''"
-						@input="typed = $event.target.value"
-						@keydown.enter="$event.target.blur()"
-						@keydown.esc.stop="typed = null; $event.target.blur()"
-						@blur="goToTyped">
+						@submit="goToBar" />
 					<span aria-hidden="true" data-testid="last-bar">/{{ lastNumber }}</span>
 				</label>
 			</div>
@@ -115,6 +103,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NumberField from './NumberField.vue'
 import SkipIcon from './SkipIcon.vue'
 import { indexAt } from '../timing.js'
 
@@ -207,17 +196,7 @@ const lastNumber = computed(() => (props.timing?.bars ?? []).map(({ number }) =>
 // The longest number sets the width of the field, so that it keeps its size while playing.
 const digits = computed(() => Math.max(2, ...(props.timing?.bars ?? []).map(({ number }) => number.length)))
 
-// What is typed into the field of the bar, null while it shows the bar being played.
-const typed = ref(null)
-
-function goToTyped() {
-	const number = typed.value?.trim()
-	typed.value = null
-	// Nothing typed, or the whole window has lost the focus, as when a phone is locked: that
-	// is not the wish to jump.
-	if (!number || !document.hasFocus()) {
-		return
-	}
+function goToBar(number) {
 	// A score may give several bars the same number, when its numbering starts again. The
 	// nearest one lies in the passage being practised.
 	const distance = ({ start }) => Math.abs(start - props.audio.currentTime)
@@ -520,50 +499,6 @@ function clock(seconds) {
 	gap: 2px;
 	color: var(--color-text-maxcontrast);
 	font-variant-numeric: tabular-nums;
-}
-
-/* A number to read that is also a field: the dashed line shows that it can be changed, the
-   frame appears on hover and focus without changing the size. */
-.audio-controls .audio-controls__number {
-	/* The digits, the padding and the frame. */
-	width: calc(var(--pult-digits) * 1ch + 12px);
-	min-height: 0;
-	/* The core gives every field the height of a button, with a more specific rule. */
-	height: 24px !important;
-	margin: 0;
-	/* The padding below puts the larger digits on the same line as the text around them. */
-	padding: 0 4px 1px;
-	border: 2px solid transparent;
-	border-radius: var(--border-radius-element, 8px);
-	/* The dashed line, drawn as a picture because a text decoration does not reach the text
-	   of a field in every browser. */
-	background: repeating-linear-gradient(to right,
-		var(--color-text-maxcontrast) 0 3px, transparent 3px 6px) center bottom / calc(var(--pult-digits) * 1ch) 1px no-repeat;
-	box-shadow: none;
-	color: var(--color-main-text);
-	/* Safari on the iPhone zooms the page into a field with smaller letters. */
-	font-size: 16px;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-	text-align: end;
-	cursor: pointer;
-}
-
-.audio-controls .audio-controls__number:hover {
-	border-color: var(--color-border-maxcontrast);
-}
-
-.audio-controls .audio-controls__number:focus {
-	border-color: var(--color-primary-element);
-	outline: none;
-	background: none;
-	cursor: text;
-}
-
-.audio-controls .audio-controls__number::placeholder {
-	color: var(--color-text-maxcontrast);
-	font-weight: normal;
-	opacity: 1;
 }
 
 .audio-controls__time {

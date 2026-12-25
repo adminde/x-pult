@@ -104,6 +104,7 @@ def run(pult: Pult, admin: seed.Client, workspace: int) -> None:
 
     built = pult.job(workspace, "build", piece)
     expect(len(built["result"]["files"]) > 0, "the build wrote no files")
+    expect(built["result"]["warnings"] == [], f"warnings: {built['result']['warnings']}")
     states = {p["name"]: p["state"] for p in pult.overview(workspace)["pieces"]}
     expect(states[seed.PIECE] == "built", f"{seed.PIECE} is {states[seed.PIECE]} after the build")
 

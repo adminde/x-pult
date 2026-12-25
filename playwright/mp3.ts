@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 X-Pult contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Silent MP3s with the times of bars and rehearsal marks, tagged like those of X-Satz, and
+ * Silent MP3s with the times of bars, tempo and rehearsal marks, tagged like those of X-Satz, and
  * a route that serves them in place of the recordings of the dev instance.
  */
 
@@ -13,6 +13,8 @@ export interface Times {
 	bars?: [string, number][]
 	/** The title of every rehearsal mark and its start in seconds. */
 	marks?: [string, number][]
+	/** The start of every tempo mark in seconds and its number. */
+	tempi?: [number, number][]
 	/** Written in place of the times of the bars, to test what cannot be read. */
 	brokenBars?: string
 	/** The size of the cover picture in bytes. */
@@ -32,7 +34,7 @@ function frame(id: string, ...parts: Buffer[]): Buffer {
 
 const latin1 = (text: string) => Buffer.from(text, 'latin1')
 
-function tag({ bars = [], marks = [], brokenBars, coverSize = 50_000 }: Times): Buffer {
+function tag({ bars = [], marks = [], tempi = [], brokenBars, coverSize = 50_000 }: Times): Buffer {
 	const ids = marks.map((_, index) => `chp${index}`)
 	const milliseconds = (seconds: number) => Math.round(seconds * 1000)
 	const frames = Buffer.concat([
@@ -51,6 +53,10 @@ function tag({ bars = [], marks = [], brokenBars, coverSize = 50_000 }: Times): 
 			frame('TIT2', latin1('\0Foreign'))),
 		frame('TXXX', latin1('\0X-Satz bars\0'), latin1(brokenBars
 			?? JSON.stringify(bars.map(([number, start], index) => [number, milliseconds(start), milliseconds(bars[index + 1]?.[1] ?? 60)])))),
+		// X-Satz writes no frame of tempo marks for a score without them.
+		...(tempi.length > 0
+			? [frame('TXXX', latin1('\0X-Satz tempi\0'), latin1(JSON.stringify(tempi.map(([start, perMinute]) => [milliseconds(start), perMinute, 'quarter', 0]))))]
+			: []),
 		// Padding behind the last frame.
 		Buffer.alloc(1024),
 	])
