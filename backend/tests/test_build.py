@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 X-Pult contributors
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import asyncio
+import base64
 
 import pytest
 from fakes import Nextcloud
@@ -12,7 +13,7 @@ from pult_backend.settings import settings_of
 from xsatz.audio import AudioResult
 from xsatz.parts import Part, PartsResult
 from xsatz.render import RenderResult
-from xsatz.theme import StampResult
+from xsatz.theme import Logo, StampResult
 
 JOB = {
     "id": 5,
@@ -27,7 +28,14 @@ JOB = {
 }
 
 
-def run(tmp_path, monkeypatch, with_bars: set[str], settings: dict | None = None, present: dict | None = None) -> dict:
+def run(
+    tmp_path,
+    monkeypatch,
+    with_bars: set[str],
+    settings: dict | None = None,
+    present: dict | None = None,
+    logo: dict | None = None,
+) -> dict:
     """The result of a build in which only the sheets of ``with_bars`` tell where their bars stand."""
 
     def written(out, name):
@@ -47,7 +55,7 @@ def run(tmp_path, monkeypatch, with_bars: set[str], settings: dict | None = None
     monkeypatch.setattr(module, "render_parts", render_parts)
     monkeypatch.setattr(module, "render_audio", lambda source, out, *a, **k: AudioResult(source, written(out, "Etude.mp3")))
     nc = Nextcloud({"Current": None, "Current/Etude": None, "Current/Etude/Etude.musicxml": b"<score-partwise/>"} | (present or {}))
-    job = {**JOB, "settings": settings or {}}
+    job = {**JOB, "settings": settings or {}, "pictures": {"logo": logo, "cover": None}}
     result = asyncio.run(build(job, settings_of(job, tmp_path), Remote(nc), tmp_path, Log()))
     return result | {"tree": nc.files.tree}
 
@@ -119,14 +127,30 @@ def test_a_part_with_the_word_of_the_score_fails_before_anything_is_written(tmp_
 
 
 @pytest.mark.parametrize(("theme", "rules"), [({}, False), ({"rules": True}, True)])
-def test_every_sheet_gets_the_rules_as_the_folder_wants_them(tmp_path, monkeypatch, theme, rules):
-    stamped = []
+def test_every_sheet_gets_the_logo_that_was_read_once_and_the_rules_the_folder_wants(tmp_path, monkeypatch, theme, rules):
+    read, stamped = [], []
+
+    def load_logo(path):
+        read.append(Logo(path, 1.0, (0, 0, 0), warnings=["the logo has text"]))
+        return read[-1]
 
     def stamp_logo(pdf, logo, color=None, **options):
-        stamped.append((pdf.name, options["rules"]))
-        return StampResult(pdf, logo, 1, 0, (0, 0, 0))
+        stamped.append((pdf.name, logo is read[0], options["rules"]))
+        return StampResult(pdf, logo.path, 1, 0, (0, 0, 0))
 
+    monkeypatch.setattr(module, "load_logo", load_logo)
     monkeypatch.setattr(module, "stamp_logo", stamp_logo)
-    run(tmp_path, monkeypatch, ALL, {"theme": {"logo_path": "logo.png", **theme}})
+    result = run(tmp_path, monkeypatch, ALL, {"theme": {"logo_path": "logo.png", **theme}})
 
-    assert dict(stamped) == dict.fromkeys(ALL, rules)
+    assert len(read) == 1
+    assert sorted(stamped) == sorted((name, True, rules) for name in ALL)
+    assert result["warnings"] == ["the logo has text"]
+
+
+def test_a_logo_that_cannot_be_read_fails_before_anything_is_set(tmp_path, monkeypatch):
+    broken = {"name": "logo.png", "data": base64.b64encode(b"no picture").decode()}
+
+    with pytest.raises(module.BuildFailed, match="The logo cannot be read"):
+        run(tmp_path, monkeypatch, ALL, logo=broken)
+
+    assert list((tmp_path / "out").iterdir()) == []
