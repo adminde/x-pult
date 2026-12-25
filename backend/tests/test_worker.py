@@ -73,6 +73,17 @@ def test_audio_goes_to_the_folder_for_audio_and_the_rest_to_the_one_for_pdfs(tmp
     assert target_of(Path("Etude.pdf"), piece, plain) == P("/Current/Etude/Etude.pdf")
 
 
+def test_the_score_and_the_band_get_the_words_of_the_settings_after_the_piece(tmp_path):
+    settings = settings_of(job(settings={"distribute": {"score_name": "Score", "band_name": "Full band"}}), tmp_path)
+    piece = P("/Current/Etude")
+
+    assert target_of(Path("Etude.pdf"), piece, settings) == P("/Current/Etude/Etude - Score.pdf")
+    assert target_of(Path("Etude.mscz"), piece, settings) == P("/Current/Etude/Etude - Score.mscz")
+    assert target_of(Path("Etude.mp3"), piece, settings) == P("/Current/Etude/Etude - Full band.mp3")
+    assert target_of(Path("Etude.mid"), piece, settings) == P("/Current/Etude/Etude - Full band.mid")
+    assert target_of(Path("Etude - Tuba.pdf"), piece, settings) == P("/Current/Etude/Etude - Tuba.pdf")
+
+
 def test_the_source_is_the_musicxml_named_after_the_folder():
     remote = Remote(Nextcloud({"Current/Etude": None, "Current/Etude/Other.musicxml": b"", "Current/Etude/Etude.mxl": b""}))
 

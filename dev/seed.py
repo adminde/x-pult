@@ -470,8 +470,8 @@ def main() -> int:
             "pdfPath": "Sheets",
             "audioPath": "Audio",
             "videoPath": "Video",
-            "scoreName": "",
-            "bandName": "",
+            "scoreName": "Score",
+            "bandName": "Full band",
         },
         # Invented tags, so that the distribution writes tags into the MP3s it copies.
         "tags": {"album": "Rehearsal", "artist": "Dev band", "albumArtist": "Dev band", "genre": "Brass band"},
