@@ -105,12 +105,44 @@ class Catalog {
 
 		$result = [];
 		foreach ($pieces as $key => $files) {
-			usort($files, fn (array $a, array $b) => [self::KIND_ORDER[$a['kind']], self::sortKey($a['label']), $a['name']]
-				<=> [self::KIND_ORDER[$b['kind']], self::sortKey($b['label']), $b['name']]);
-			$result[] = ['name' => $names[$key], 'files' => $files];
+			$result[] = ['name' => $names[$key], 'files' => self::sortFiles($files)];
 		}
 		usort($result, fn (array $a, array $b) => [self::sortKey($a['name']), $a['name']] <=> [self::sortKey($b['name']), $b['name']]);
 		return $result;
+	}
+
+	/**
+	 * The files below a piece of a current folder, as ``pieces()`` lists the files of a piece in
+	 * a section, so that a manager looks at a build the way the members will. Null when the
+	 * piece is no folder directly inside the current folder in the user's files.
+	 *
+	 * @return list<array{fileId: int, name: string, label: string, kind: string, path: string}>|null
+	 */
+	public function pieceFiles(string $userId, int $workspace, int $piece): ?array {
+		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$folder = $userFolder->getFirstNodeById($piece);
+		if (!$folder instanceof Folder || $folder->getParent()->getId() !== $workspace) {
+			return null;
+		}
+		/** @var list<array{file: File, kind: string, folders: list<string>}> $found */
+		$found = [];
+		$this->walk($folder, [], $found);
+		$files = [];
+		foreach ($found as $entry) {
+			$path = $userFolder->getRelativePath($entry['file']->getPath());
+			if ($path === null) {
+				continue;
+			}
+			$fileName = $entry['file']->getName();
+			$files[] = [
+				'fileId' => $entry['file']->getId(),
+				'name' => $fileName,
+				'label' => PieceNames::labelOf($fileName),
+				'kind' => $entry['kind'],
+				'path' => $path,
+			];
+		}
+		return self::sortFiles($files);
 	}
 
 	/**
@@ -126,27 +158,6 @@ class Catalog {
 		}
 		$path = $userFolder->getRelativePath($folder->getPath());
 		return $path === null ? null : ['name' => $folder->getName(), 'path' => $path];
-	}
-
-	/**
-	 * The names of the folders directly inside the folder, which are the pieces of a current
-	 * folder, sorted as a member reads them.
-	 *
-	 * @return list<string>
-	 */
-	public function subfolders(string $userId, int $fileId): array {
-		$folder = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
-		if (!$folder instanceof Folder) {
-			return [];
-		}
-		$names = [];
-		foreach ($folder->getDirectoryListing() as $node) {
-			if ($node instanceof Folder && !str_starts_with($node->getName(), '.')) {
-				$names[] = $node->getName();
-			}
-		}
-		usort($names, fn (string $a, string $b) => [self::sortKey($a), $a] <=> [self::sortKey($b), $b]);
-		return $names;
 	}
 
 	/**
@@ -193,6 +204,18 @@ class Catalog {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Sheets first, then recordings, videos and MIDIs, each by label.
+	 *
+	 * @param list<array{fileId: int, name: string, label: string, kind: string, path: string}> $files
+	 * @return list<array{fileId: int, name: string, label: string, kind: string, path: string}>
+	 */
+	private static function sortFiles(array $files): array {
+		usort($files, fn (array $a, array $b) => [self::KIND_ORDER[$a['kind']], self::sortKey($a['label']), $a['name']]
+			<=> [self::KIND_ORDER[$b['kind']], self::sortKey($b['label']), $b['name']]);
+		return $files;
 	}
 
 	/**

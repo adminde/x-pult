@@ -114,3 +114,85 @@ export async function uploadPicture(id, kind, file) {
 export async function removePicture(id, kind) {
 	await axios.delete(pictureUrl(id, kind))
 }
+
+/**
+ * @typedef {{ id: number, name: string, musicxml: boolean, state: 'unbuilt'|'outdated'|'built'|'distributed'|'problems' }} WorkspacePiece
+ * @typedef {{ id: number, piece: ?number, action: 'build'|'distribute'|'archive'|'check', mode: 'preview'|'run', state: 'queued'|'running'|'done'|'failed'|'cancelled', user: string, created: number, finished: ?number, progress: ?string, log: ?string, result: ?object, previewId: ?number }} Job
+ * @typedef {{ pieces: WorkspacePiece[], active: Job[], recent: Job[], backendRunning: boolean }} JobOverview
+ */
+
+/**
+ * @param {number} id the current folder
+ * @return {Promise<JobOverview>}
+ */
+export async function fetchJobs(id) {
+	const response = await axios.get(generateUrl('/apps/pult/api/workspaces/{id}/jobs', { id }))
+	return response.data
+}
+
+/**
+ * @param {number} id the current folder
+ * @param {'build'|'distribute'|'archive'|'check'} action
+ * @param {?number} piece the folder of the piece, null for a check of all pieces
+ * @return {Promise<Job>}
+ */
+export async function startJob(id, action, piece = null) {
+	const response = await axios.post(generateUrl('/apps/pult/api/workspaces/{id}/jobs', { id }), { action, piece })
+	return response.data.job
+}
+
+/**
+ * @param {number} id a finished preview
+ * @return {Promise<Job>} the run that carries it out
+ */
+export async function confirmJob(id) {
+	const response = await axios.post(generateUrl('/apps/pult/api/jobs/{id}/confirm', { id }))
+	return response.data.job
+}
+
+/**
+ * @param {number} id a waiting job
+ */
+export async function cancelJob(id) {
+	await axios.delete(generateUrl('/apps/pult/api/jobs/{id}', { id }))
+}
+
+/**
+ * @param {number} id the current folder
+ * @param {string} name the name of the new piece
+ * @param {File} file its MusicXML
+ * @return {Promise<JobOverview>}
+ */
+export async function uploadPiece(id, name, file) {
+	const data = new FormData()
+	data.append('name', name)
+	data.append('file', file)
+	const response = await axios.post(generateUrl('/apps/pult/api/workspaces/{id}/pieces', { id }), data)
+	return response.data
+}
+
+/**
+ * @param {number} id the current folder
+ * @param {number} piece the folder of the piece
+ * @param {File} file the new version of its MusicXML
+ * @return {Promise<JobOverview>}
+ */
+export async function uploadVersion(id, piece, file) {
+	const data = new FormData()
+	data.append('file', file)
+	const response = await axios.post(generateUrl('/apps/pult/api/workspaces/{id}/pieces/{piece}', { id, piece }), data)
+	return response.data
+}
+
+/**
+ * The files a build left in a piece of a current folder, shaped like the files of a piece in
+ * a section.
+ *
+ * @param {number} id the current folder
+ * @param {number} piece the folder of the piece
+ * @return {Promise<PieceFile[]>}
+ */
+export async function fetchPieceFiles(id, piece) {
+	const response = await axios.get(generateUrl('/apps/pult/api/workspaces/{id}/pieces/{piece}/files', { id, piece }))
+	return response.data.files
+}

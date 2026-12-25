@@ -15,7 +15,7 @@ namespace OCA\XPult\Service;
  * that X-Satz uses its own defaults.
  *
  * @psalm-type Section = array{fileId: int, name: string, parts: list<string>, files: list<string>, groups: list<string>, flat: bool}
- * @psalm-type Workspace = array{archiveFolder: ?int, sections: list<Section>, groups: list<array{name: string, parts: list<string>}>, missing: list<array{part: string, section: string, reader: string}>, names: array{pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}, output: array{mscz: bool, midi: bool}, theme: array{color: string}, tags: array{album: string, artist: string, albumArtist: string, genre: string}}
+ * @psalm-type Workspace = array{archiveFolder: ?int, sections: list<Section>, groups: list<array{name: string, parts: list<string>}>, missing: list<array{part: string, section: string, reader: string}>, names: array{musicxmlPath: string, pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}, output: array{mscz: bool, midi: bool}, theme: array{color: string}, tags: array{album: string, artist: string, albumArtist: string, genre: string}}
  */
 class WorkspaceValidator {
 	// The kinds of files a section can get, in the order of KINDS in X-Satz's distribute.py.
@@ -35,7 +35,7 @@ class WorkspaceValidator {
 			'sections' => [],
 			'groups' => [],
 			'missing' => [],
-			'names' => ['pdfPath' => '', 'audioPath' => '', 'videoPath' => '', 'scoreName' => '', 'bandName' => ''],
+			'names' => ['musicxmlPath' => '', 'pdfPath' => '', 'audioPath' => '', 'videoPath' => '', 'scoreName' => '', 'bandName' => ''],
 			'output' => ['mscz' => false, 'midi' => false],
 			'theme' => ['color' => ''],
 			'tags' => ['album' => '', 'artist' => '', 'albumArtist' => '', 'genre' => ''],
@@ -86,7 +86,7 @@ class WorkspaceValidator {
 	}
 
 	/**
-	 * @return array{pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}
+	 * @return array{musicxmlPath: string, pdfPath: string, audioPath: string, videoPath: string, scoreName: string, bandName: string}
 	 */
 	private function names(mixed $value): array {
 		$f = $this->fields;
@@ -109,7 +109,14 @@ class WorkspaceValidator {
 			}
 			return $text;
 		};
+		$musicxmlPath = $word('musicxmlPath', $f->label('Folder for MusicXML'));
+		// One folder inside the folder of the piece, which only Pult and the container read;
+		// . and .. would name the piece or the current folder instead.
+		if (str_starts_with($musicxmlPath, '.')) {
+			$f->fail('%s must not start with a dot', [$f->label('Folder for MusicXML')]);
+		}
 		return [
+			'musicxmlPath' => $musicxmlPath,
 			'pdfPath' => $folder('pdfPath', $f->label('Folder for PDFs')),
 			'audioPath' => $folder('audioPath', $f->label('Folder for audio')),
 			'videoPath' => $folder('videoPath', $f->label('Folder for videos')),

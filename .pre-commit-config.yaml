@@ -16,17 +16,17 @@ repos:
         entry: "leftovers of a merge or patch, remove them"
         language: fail
         files: '\.(rej|orig)$'
-      # ADR 0003: sheets, recordings and scores of the band never enter the repository.
+      # Sheets, recordings and scores of the band never enter the repository.
       # The seed script writes its own files at run time.
       - id: no-band-data
         name: no sheets, recordings or scores
-        entry: "sheets, recordings and scores must not be committed (ADR 0003)"
+        entry: "sheets, recordings and scores must not be committed"
         language: fail
         files: '\.(pdf|mp3|mp4|mov|mid|midi|musicxml|mxl|dorico|mscz)$'
-      # ADR 0003: local configuration and passwords stay on the machine
+      # Local configuration and passwords stay on the machine
       - id: no-local-settings
         name: no .env files
-        entry: ".env files must not be committed, use dev/.env.example (ADR 0003)"
+        entry: ".env files must not be committed, use dev/.env.example"
         language: fail
         files: '(^|/)\.env$'
 

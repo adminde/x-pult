@@ -3,7 +3,8 @@
 #
 # A local Nextcloud for developing and testing X-Pult. PostgreSQL because Nextcloud
 # All-in-One uses it too. The repository is mounted as the app, read-only, so the instance
-# always runs the working tree and can never change it.
+# always runs the working tree and can never change it. HaRP runs the container of X-Pult
+# (backend/) as Nextcloud All-in-One does with its HaRP community container.
 name: pult-dev
 
 services:
@@ -31,11 +32,26 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       NEXTCLOUD_ADMIN_USER: admin
       NEXTCLOUD_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in dev/.env}
-      NEXTCLOUD_TRUSTED_DOMAINS: localhost
+      # The containers of HaRP reach Nextcloud by the name of this service.
+      NEXTCLOUD_TRUSTED_DOMAINS: localhost nextcloud
     volumes:
       - nextcloud:/var/www/html
       - ..:/var/www/html/custom_apps/pult:ro
+      - ./apache-exapps.conf:/etc/apache2/conf-enabled/pult-exapps.conf:ro
+
+  appapi-harp:
+    # HaRP 0.4.8, the version the release tag pointed to on 2026-12-22.
+    image: ghcr.io/nextcloud/nextcloud-appapi-harp@sha256:4e9e5b5639de8f63b2a60c36ddcbef1888a0cf76e65ab5d864a5076922d93c8e
+    restart: unless-stopped
+    environment:
+      HP_SHARED_KEY: ${HARP_KEY:?set HARP_KEY in dev/.env}
+      NC_INSTANCE_URL: http://nextcloud
+      HP_LOG_LEVEL: info
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - harp-certs:/certs
 
 volumes:
   db:
   nextcloud:
+  harp-certs:

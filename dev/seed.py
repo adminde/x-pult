@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fill the local instance with invented users, section folders and files.
 
-Every name here is invented (ADR 0003). The script only adds what is missing, so running
-it again changes nothing. It needs the instance of dev/compose.yaml up and installed and
-reads its passwords from dev/.env.
+Every name here is invented, because the repository is public and holds no band data. The
+script only adds what is missing, so running it again changes nothing. It needs the instance
+of dev/compose.yaml up and installed and reads its passwords from dev/.env.
 """
 
 from __future__ import annotations
@@ -21,6 +21,9 @@ from pathlib import Path
 
 DEV = Path(__file__).resolve().parent
 BASE_URL = "http://localhost:8080"
+
+# The deploy daemon of HaRP in dev/compose.yaml, which runs the container of backend/.
+DAEMON = "dev_harp"
 
 USERS = ["member1", "member2", "member3", "conductor", "manager"]
 GROUPS = {
@@ -69,13 +72,24 @@ SECTIONS = {
     # A section without pieces, which only the admin sees.
     "Flutes": (None, {"Sheets": [], "Audio": [], "Video": []}),
 }
-# The app settings the browser tests expect: members read, the manager manages, and the
-# folder Sections is the one current folder with every section above.
+# The app settings the browser tests expect: members read, the manager manages, the folder
+# Sections is a current folder with every section above, and Current a second one.
 READ_GROUPS = ["members"]
 MANAGE_USERS = ["manager"]
 # The manager can write to the whole folder Sections, as to a team folder, and has a folder
 # of their own that the browser tests make a current folder and end again.
 MANAGER_FOLDER = "Rehearsals"
+# The second current folder, which holds a piece for the container to build, distribute and
+# archive, and the archive it goes to. The manager can write to both, as to team folders.
+CURRENT = "Current"
+ARCHIVE = "Archive"
+PIECE = "Etude"
+# The folder inside the piece that holds its MusicXML.
+DATA = "Data"
+# The sections of the current folder, in folders of their own so that the jobs never touch the
+# sections the browser tests read: the part of the piece and the score with the band.
+DESKS = "Desks"
+CURRENT_SECTIONS = {"Front desk": (["Trumpet 1"], []), "Score desk": ([], ["score", "band"])}
 # PDFs with more than one page, for the views that show two pages side by side.
 PDF_PAGES = {"Overture - Score.pdf": 3}
 # PDFs that are a scanned image instead of text, like sheets a band scans from paper.
@@ -204,6 +218,60 @@ def set_app_config(key: str, value: list | dict) -> bool:
     return True
 
 
+def register_daemon(env: dict[str, str]) -> bool:
+    """Register HaRP as the default deploy daemon, as AIO does with its HaRP container.
+
+    The image of the container is built locally under its name on GHCR, so the daemon takes
+    images of ghcr.io from the local Docker instead of pulling them.
+    """
+    changed = False
+    # NEXTCLOUD_TRUSTED_DOMAINS of the compose file counts only when Nextcloud installs itself.
+    trusted = json.loads(occ("config:system:get", "trusted_domains", "--output=json").stdout or "[]")
+    if "nextcloud" not in trusted:
+        occ("config:system:set", "trusted_domains", str(len(trusted)), "--value=nextcloud")
+        changed = True
+    # Without any daemon the command answers in plain text even when asked for JSON.
+    if not re.search(rf"\b{DAEMON}\b", occ("app_api:daemon:list").stdout):
+        occ(
+            "app_api:daemon:register", DAEMON, "HaRP (dev)", "docker-install", "http",
+            "appapi-harp:8780", "http://nextcloud", "--net", "pult-dev_default", "--harp",
+            "--harp_frp_address", "appapi-harp:8782", "--harp_shared_key", env["HARP_KEY"],
+            "--set-default",
+        )
+        changed = True
+    if "ghcr.io" not in occ("app_api:daemon:registry:list", DAEMON).stdout:
+        occ("app_api:daemon:registry:add", DAEMON, "--registry-from", "ghcr.io", "--registry-to", "local")
+        changed = True
+    return changed
+
+
+def musicxml(title: str, part: str) -> bytes:
+    """An invented piece of four bars for one part, in C, to build in the container."""
+    bars = ["CDEF", "GFED", "CEGE", "C"]
+    measures = []
+    for number, steps in enumerate(bars):
+        # Four quarters, or one whole note in the last bar.
+        kind, duration = ("quarter", 1) if len(steps) == 4 else ("whole", 4)
+        notes = "".join(
+            f"<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>{duration}</duration>"
+            f"<type>{kind}</type></note>"
+            for step in steps
+        )
+        attributes = (
+            "<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats>"
+            "<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>"
+            if number == 0
+            else ""
+        )
+        measures.append(f'<measure number="{number + 1}">{attributes}{notes}</measure>')
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="4.0">'
+        f"<work><work-title>{title}</work-title></work>"
+        f'<part-list><score-part id="P1"><part-name>{part}</part-name></score-part></part-list>'
+        f'<part id="P1">{"".join(measures)}</part></score-partwise>\n'
+    ).encode()
+
+
 def pdf(text: str, pages: int = 1) -> bytes:
     """An A4 PDF whose pages show the file name and their number, so a test can see which
     file and which page opened."""
@@ -293,6 +361,9 @@ def main() -> int:
     env = read_env()
     changes = []
 
+    if register_daemon(env):
+        changes.append(f"deploy daemon {DAEMON}")
+
     existing_users = json.loads(occ("user:list", "--output=json").stdout)
     for user in USERS:
         if user not in existing_users:
@@ -339,6 +410,16 @@ def main() -> int:
     if Client("manager", env["MEMBER_PASSWORD"]).mkdir(MANAGER_FOLDER):
         changes.append(f"manager's {MANAGER_FOLDER}")
 
+    desks = [f"{DESKS}/{name}" for name in CURRENT_SECTIONS]
+    for folder in (CURRENT, f"{CURRENT}/{PIECE}", f"{CURRENT}/{PIECE}/{DATA}", ARCHIVE, DESKS, *desks):
+        if admin.mkdir(folder):
+            changes.append(folder)
+    if admin.upload(f"{CURRENT}/{PIECE}/{DATA}/{PIECE}.musicxml", musicxml(PIECE, "Trumpet 1")):
+        changes.append(f"{CURRENT}/{PIECE}/{DATA}/{PIECE}.musicxml")
+    for folder in (CURRENT, ARCHIVE, DESKS):
+        if admin.share(f"/{folder}", SHARE_USER, "manager", ALL_PERMISSIONS):
+            changes.append(f"share {folder} with manager")
+
     current = admin.file_id("Sections")
     # In the shape the app saves, so that a test that restores the settings leaves nothing
     # for the next run of the seed to do.
@@ -357,18 +438,52 @@ def main() -> int:
         ],
         "groups": [],
         "missing": [],
-        "names": {"pdfPath": "", "audioPath": "", "videoPath": "", "scoreName": "", "bandName": ""},
+        "names": {
+            "musicxmlPath": "",
+            "pdfPath": "",
+            "audioPath": "",
+            "videoPath": "",
+            "scoreName": "",
+            "bandName": "",
+        },
         "output": {"mscz": False, "midi": False},
         "theme": {"color": ""},
         "tags": {"album": "", "artist": "", "albumArtist": "", "genre": ""},
+    }
+    second = admin.file_id(CURRENT)
+    pieces = {
+        **workspace,
+        "archiveFolder": admin.file_id(ARCHIVE),
+        "sections": [
+            {
+                "fileId": admin.file_id(f"{DESKS}/{name}"),
+                "name": name,
+                "parts": parts,
+                "files": files,
+                "groups": [],
+                "flat": True,
+            }
+            for name, (parts, files) in CURRENT_SECTIONS.items()
+        ],
+        "names": {
+            "musicxmlPath": DATA,
+            "pdfPath": "Sheets",
+            "audioPath": "Audio",
+            "videoPath": "Video",
+            "scoreName": "",
+            "bandName": "",
+        },
+        # Invented tags, so that the distribution writes tags into the MP3s it copies.
+        "tags": {"album": "Rehearsal", "artist": "Dev band", "albumArtist": "Dev band", "genre": "Brass band"},
     }
     settings = [
         set_app_config("read_groups", READ_GROUPS),
         set_app_config("read_users", []),
         set_app_config("manage_groups", []),
         set_app_config("manage_users", MANAGE_USERS),
-        set_app_config("current_folders", [current]),
+        set_app_config("current_folders", [current, second]),
         set_app_config(f"workspace_{current}", workspace),
+        set_app_config(f"workspace_{second}", pieces),
     ]
     # The list of sections of the first version, which the current folder replaces.
     if occ("config:app:delete", "pult", "sections", "--error-if-not-exists", check=False).returncode == 0:

@@ -13,6 +13,7 @@ namespace OCA\XPult\Controller;
 use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\InvalidSettings;
 use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\SoundFonts;
 use OCA\XPult\Service\SoundValidator;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -24,7 +25,7 @@ use OCP\IRequest;
 use OCP\IUserManager;
 
 /**
- * Saves the settings of the instance: rights and sound. Deliberately without
+ * Saves the settings of the instance: rights, sound and SoundFonts. Deliberately without
  * #[NoAdminRequired]: the deny-by-default model of the app framework makes these routes
  * admin-only. The form gets the current values as initial state from
  * AdminSettings::getForm(), so there is no GET route for them.
@@ -36,6 +37,7 @@ class SettingsController extends Controller {
 		IRequest $request,
 		private Settings $settings,
 		private SoundValidator $soundValidator,
+		private SoundFonts $soundFonts,
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
 		private IL10N $l,
@@ -63,6 +65,54 @@ class SettingsController extends Controller {
 		}
 		$this->settings->saveInstance($readGroups, $readUsers, $manageGroups, $manageUsers, $sound);
 		return new JSONResponse(['status' => 'ok']);
+	}
+
+	/**
+	 * Stores an uploaded SoundFont at once, not with the Save button: the sound may only name
+	 * SoundFonts that are uploaded. The file goes on as a stream, since SoundFonts reach
+	 * hundreds of megabytes.
+	 */
+	#[FrontpageRoute(verb: 'POST', url: '/api/soundfonts')]
+	public function uploadSoundFont(): JSONResponse {
+		$file = $this->request->getUploadedFile('file');
+		$stream = null;
+		if (is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_string($file['tmp_name'] ?? null)) {
+			$stream = fopen($file['tmp_name'], 'rb');
+		}
+		if (!is_array($file) || !is_resource($stream)) {
+			return new JSONResponse(['message' => $this->l->t('The SoundFont could not be uploaded')], Http::STATUS_BAD_REQUEST);
+		}
+		try {
+			$this->soundFonts->add(is_string($file['name'] ?? null) ? $file['name'] : '', $stream);
+		} catch (InvalidSettings $e) {
+			return new JSONResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} finally {
+			// Nextcloud closes the stream once it has stored the file, which Psalm cannot see.
+			/** @psalm-suppress RedundantCondition */
+			if (is_resource($stream)) {
+				fclose($stream);
+			}
+		}
+		return new JSONResponse(['soundfonts' => $this->soundFonts->list()]);
+	}
+
+	/**
+	 * Deletes a SoundFont unless the saved sound plays it, which would make every audio file
+	 * fail.
+	 */
+	#[FrontpageRoute(verb: 'DELETE', url: '/api/soundfonts/{name}')]
+	public function deleteSoundFont(string $name): JSONResponse {
+		$sound = $this->settings->sound();
+		foreach ([['sounds', 'sound'], ['partSounds', 'part']] as [$table, $key]) {
+			foreach ((array)($sound[$table] ?? []) as $row) {
+				if (is_array($row) && ($row['soundfont'] ?? null) === $name) {
+					return new JSONResponse(['message' => $this->l->t('The sound of %1$s plays %2$s, choose another SoundFont first', [(string)$row[$key], $name])],
+						Http::STATUS_CONFLICT);
+				}
+			}
+		}
+		$this->soundFonts->delete($name);
+		return new JSONResponse(['soundfonts' => $this->soundFonts->list()]);
 	}
 
 	/**

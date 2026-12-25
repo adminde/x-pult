@@ -3,7 +3,7 @@
 A Nextcloud with PostgreSQL in Docker that runs the working tree as the app `pult`, with
 invented users, section folders and files. It listens on <http://localhost:8080> only. Never
 point the app, the tests or the seed at the band's Nextcloud
-([ADR 0003](../docs/adr/0003-public-repository-without-band-data.md)).
+([ADR 0002](../docs/adr/0002-what-the-public-repository-holds.md)).
 
 Commands run from the repository root, in Git Bash on Windows or a shell on Linux and macOS.
 
@@ -16,6 +16,12 @@ curl -s http://localhost:8080/status.php   # wait for "installed":true
 docker compose -f dev/compose.yaml exec -u www-data nextcloud php occ app:enable pult
 python dev/seed.py                    # users, groups, section folders, files; safe to repeat
 ```
+
+Besides Nextcloud, the compose file starts HaRP, the deploy daemon of AppAPI that runs the
+container of `backend/`, as Nextcloud All-in-One does with its HaRP community container. The
+Apache of Nextcloud passes `/exapps/` on to HaRP (`dev/apache-exapps.conf`). The seed registers
+HaRP as the default daemon `dev_harp` with `HARP_KEY` from `dev/.env` and lets it take images of
+`ghcr.io` from the local Docker, so a locally built image of the container is used as it is.
 
 The repository is mounted read-only at `custom_apps/pult`, so every change of the working
 tree is live at once. Frontend changes need `npm run build` first. Nextcloud caches the
@@ -38,6 +44,11 @@ sets the app settings: the group `members` reads, and the four folders are the s
 of silence, and the video is the sample video Nextcloud gives every new account, unless
 `SEED_VIDEO_PATH` names another MP4.
 
+For the management page the seed adds `manager`, who manages the current folder `Current`
+with the piece `Etude` (its MusicXML in `Etude/Data/`), the archive `Archive` and the section
+folders `Desks/Front desk` and `Desks/Score desk`, all owned by the admin and shared with the
+manager. The MusicXML is generated: four bars of a trumpet, nothing of the band.
+
 ## Tests without PHP on the machine
 
 ```
@@ -52,6 +63,18 @@ docker compose -f dev/compose.yaml exec -u www-data nextcloud php custom_apps/pu
 
 In Git Bash on Windows, prefix the `docker run` commands with `MSYS_NO_PATHCONV=1` so the
 paths reach Docker unchanged.
+
+## Container
+
+```
+python backend/dev.py build       # the image, as ghcr.io/adminde/x-pult-backend:<image-tag>
+python backend/dev.py register    # install it through dev_harp, again after every build
+python backend/dev.py logs        # follow its log
+python tools/gates/check.py --only container   # build, distribute, check, archive Etude
+```
+
+The stage `container` runs the jobs as `manager` through the API of the management page,
+deletes what they distributed and archived and lets the seed put `Etude` back.
 
 ## Occ
 

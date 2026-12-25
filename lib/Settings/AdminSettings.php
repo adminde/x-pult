@@ -12,6 +12,7 @@ namespace OCA\XPult\Settings;
 
 use OCA\XPult\AppInfo\Application;
 use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\SoundFonts;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IGroupManager;
@@ -26,6 +27,7 @@ use OCP\Util;
 class AdminSettings implements ISettings {
 	public function __construct(
 		private Settings $settings,
+		private SoundFonts $soundFonts,
 		private IGroupManager $groupManager,
 		private IUserManager $userManager,
 		private IInitialState $initialState,
@@ -39,6 +41,7 @@ class AdminSettings implements ISettings {
 			'manageGroups' => $this->settings->manageGroups(),
 			'manageUsers' => $this->settings->manageUsers(),
 			'sound' => $this->settings->sound(),
+			'soundfonts' => $this->soundFonts->list(),
 			'legacySections' => count($this->settings->legacySections()),
 		]);
 		// The settings hold ids only; the form shows the names people know.

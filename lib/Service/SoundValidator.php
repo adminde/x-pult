@@ -31,6 +31,7 @@ class SoundValidator {
 
 	public function __construct(
 		private Fields $fields,
+		private SoundFonts $soundFonts,
 	) {
 	}
 
@@ -103,7 +104,7 @@ class SoundValidator {
 		foreach ($f->rows($value, $f->label('Sounds')) as $row) {
 			$row = $f->table($row, $f->label('Sounds'));
 			$sound = $this->soundId($row['sound'] ?? null);
-			$rows[] = ['sound' => $sound, 'soundfont' => $f->text($row['soundfont'] ?? null, $f->label('SoundFont of %s', $sound))]
+			$rows[] = ['sound' => $sound, 'soundfont' => $this->soundFont($f->text($row['soundfont'] ?? null, $f->label('SoundFont of %s', $sound)))]
 				+ $this->values($row, $sound);
 		}
 		$this->once(array_column($rows, 'sound'), $f->label('Sounds'));
@@ -120,7 +121,7 @@ class SoundValidator {
 			$row = $f->table($row, $f->label('Sounds of parts'));
 			$part = $f->text($row['part'] ?? null, $f->label('Part'));
 			$soundfont = $f->optionalText($row['soundfont'] ?? null, $f->label('SoundFont of %s', $part));
-			$sound = ['part' => $part, 'soundfont' => $soundfont !== '' ? $soundfont : null] + $this->values($row, $part);
+			$sound = ['part' => $part, 'soundfont' => $soundfont !== '' ? $this->soundFont($soundfont) : null] + $this->values($row, $part);
 			if (array_filter($sound, fn (mixed $value) => $value === null) === array_diff_key($sound, ['part' => true])) {
 				$f->fail('The sound of %s needs at least one value', [$part]);
 			}
@@ -144,6 +145,17 @@ class SoundValidator {
 			'swell' => $f->number($row['swell'] ?? null, $f->label('Swell of %s', $name), 0, 1, true),
 			'fadeIn' => $f->number($row['fadeIn'] ?? null, $f->label('Fade-in of %s', $name), 0, 10),
 		];
+	}
+
+	/**
+	 * The name of an uploaded SoundFont or of MuseScore's own, since the container plays no
+	 * other.
+	 */
+	private function soundFont(string $name): string {
+		if ($name !== SoundFonts::BUILT_IN && !in_array($name, $this->soundFonts->names(), true)) {
+			$this->fields->fail('Upload the SoundFont %s first', [$name]);
+		}
+		return $name;
 	}
 
 	private function soundId(mixed $value): string {

@@ -16,7 +16,7 @@ shows each piece on one page: its PDFs to read and its recordings to play.
 Nextcloud admins choose who may read and who may manage. Managers add the folders of the
 current pieces and set up their sections in Pult.
 ]]></description>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<licence>agpl</licence>
 	<author>X-Pult contributors</author>
 	<namespace>XPult</namespace>

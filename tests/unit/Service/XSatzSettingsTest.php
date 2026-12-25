@@ -11,6 +11,7 @@ namespace OCA\XPult\Tests\Unit\Service;
 
 use OCA\XPult\Service\Fields;
 use OCA\XPult\Service\Settings;
+use OCA\XPult\Service\SoundFonts;
 use OCA\XPult\Service\SoundValidator;
 use OCA\XPult\Service\Workspaces;
 use OCA\XPult\Service\WorkspaceValidator;
@@ -19,12 +20,18 @@ use OCP\IL10N;
 use PHPUnit\Framework\TestCase;
 
 class XSatzSettingsTest extends TestCase {
+	private function soundValidator(Fields $fields): SoundValidator {
+		$soundFonts = $this->createMock(SoundFonts::class);
+		$soundFonts->method('names')->willReturn(['SF', 'Sonatina_Symphonic_Orchestra']);
+		return new SoundValidator($fields, $soundFonts);
+	}
+
 	private function of(array $sound, array $document): array {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnCallback(fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
 		$fields = new Fields($l10n);
 		$settings = $this->createMock(Settings::class);
-		$settings->method('sound')->willReturn((new SoundValidator($fields))->validate($sound));
+		$settings->method('sound')->willReturn($this->soundValidator($fields)->validate($sound));
 		$workspaces = $this->createMock(Workspaces::class);
 		$workspaces->method('get')->with(41)->willReturn((new WorkspaceValidator($fields))->validate($document));
 		return json_decode((new XSatzSettings($settings, $workspaces))->json(41), true, flags: JSON_THROW_ON_ERROR);
@@ -35,7 +42,7 @@ class XSatzSettingsTest extends TestCase {
 		$l10n->method('t')->willReturnCallback(fn (string $text, array $parameters = []) => vsprintf($text, $parameters));
 		$fields = new Fields($l10n);
 		$settings = $this->createMock(Settings::class);
-		$settings->method('sound')->willReturn((new SoundValidator($fields))->validate($sound));
+		$settings->method('sound')->willReturn($this->soundValidator($fields)->validate($sound));
 		$workspaces = $this->createMock(Workspaces::class);
 		$workspaces->method('get')->willReturn((new WorkspaceValidator($fields))->validate($document));
 		return (new XSatzSettings($settings, $workspaces))->json(41);

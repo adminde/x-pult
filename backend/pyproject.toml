@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 X-Pult contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pult_backend"
+version = "1.2.0"
+description = "The container of X-Pult: builds, distributes and archives pieces with X-Satz."
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.13"
+# X-Satz comes from the Dockerfile, pinned by commit, because it has no releases yet.
+dependencies = ["nc_py_api[app]==0.31.0"]
+
+[tool.setuptools]
+packages = ["pult_backend"]
