@@ -70,6 +70,19 @@ class WorkspacesTest extends TestCase {
 		], $this->workspaces->sections());
 	}
 
+	public function testTheWordsOfEveryFolderWithTheSectionCount(): void {
+		$this->settings->saveCurrentFolders([41, 42, 43]);
+		foreach ([41 => [11], 42 => [11, 21], 43 => [31]] as $folder => $sections) {
+			$names = ['scoreName' => "Score $folder", 'bandName' => "Band $folder"] + WorkspaceValidator::defaults()['names'];
+			$this->workspaces->save($folder, ['names' => $names, 'sections' => array_map(fn (int $id) => $this->section($id, 'Section'), $sections)]
+				+ WorkspaceValidator::defaults());
+		}
+
+		$this->assertSame(['Score 41', 'Band 41', 'Score 42', 'Band 42'], $this->workspaces->wholeNames(11));
+		$this->assertSame(['Score 42', 'Band 42'], $this->workspaces->wholeNames(21));
+		$this->assertSame([], $this->workspaces->wholeNames(99));
+	}
+
 	public function testLegacySectionsCountUntilTheyMove(): void {
 		$this->stored['sections'] = [['fileId' => 12, 'name' => 'Trumpet 1']];
 

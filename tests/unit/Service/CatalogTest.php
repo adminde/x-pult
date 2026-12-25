@@ -26,11 +26,14 @@ class CatalogTest extends TestCase {
 	/** @var array<int, Folder> */
 	private array $nodesById = [];
 	private int $nextId = 1000;
+	/** @var list<string> */
+	private array $words = [];
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->rootFolder = $this->createMock(IRootFolder::class);
 		$this->workspaces = $this->createMock(Workspaces::class);
+		$this->workspaces->method('wholeNames')->willReturnCallback(fn () => $this->words);
 		// Nextcloud 36 declares getUserFolder() to return IUserFolder, which 35 does not have.
 		$this->userFolder = $this->createMock(interface_exists('OCP\\Files\\IUserFolder') ? 'OCP\\Files\\IUserFolder' : Folder::class);
 		$this->rootFolder->method('getUserFolder')->with('member1')->willReturn($this->userFolder);
@@ -101,6 +104,29 @@ class CatalogTest extends TestCase {
 			array_column($files, 'name'),
 		);
 		$this->assertSame(['pdf', 'pdf', 'audio', 'audio', 'video', 'midi'], array_column($files, 'kind'));
+	}
+
+	public function testTheScoreAndTheBandLeadTheirKind(): void {
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Conductor']]);
+		$this->words = ['Score', '', 'Full band'];
+		$this->section(1, 'Conductor', [
+			'March - Brass.pdf', 'March - Score (A3).pdf', 'March - Score.pdf', 'March.pdf',
+			'March - Euphonium.mp3', 'March - Full band (live).mp3',
+		]);
+
+		$files = $this->catalog()->pieces('member1', 1)[0]['files'];
+
+		$this->assertSame(['Score', 'Score (A3)', '', 'Brass', 'Full band (live)', 'Euphonium'], array_column($files, 'label'));
+	}
+
+	public function testTheScoreLeadsInAPieceWithASeparatorInItsName(): void {
+		$this->workspaces->method('sections')->willReturn([['fileId' => 1, 'name' => 'Conductor']]);
+		$this->words = ['Score'];
+		$this->section(1, 'Conductor', ['March (2026) - Brass.pdf', 'March (2026) - Score.pdf']);
+
+		$files = $this->catalog()->pieces('member1', 1)[0]['files'];
+
+		$this->assertSame(['March (2026) - Score.pdf', 'March (2026) - Brass.pdf'], array_column($files, 'name'));
 	}
 
 	public function testFilesInSubfoldersBelongToTheirPiece(): void {

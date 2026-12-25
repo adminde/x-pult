@@ -46,7 +46,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
-import { davUrl, labelOf } from '../files.js'
+import { davUrl, labelOf, withoutVariant } from '../files.js'
 import { fetchTiming } from '../timing.js'
 import AudioControls from './AudioControls.vue'
 import SpeedField from './SpeedField.vue'
@@ -84,7 +84,7 @@ let pending = null
  */
 function preferredTrack() {
 	const part = props.part
-	const plain = part.replace(/\s*\([^)]*\)$/, '')
+	const plain = withoutVariant(part)
 	return props.tracks.find((file) => labelOf(file) === part)
 		?? props.tracks.find((file) => labelOf(file) === plain)
 		?? props.tracks[0]

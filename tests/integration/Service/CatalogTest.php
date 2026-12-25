@@ -108,6 +108,9 @@ class CatalogTest extends TestCase {
 			$sheets = $piece->newFolder('Sheets');
 			$sheets->newFile('Catalog test - Trumpet 1.pdf', 'pdf');
 			$sheets->newFile('Catalog test.pdf', 'pdf');
+			// Old versions and the files a piece came with lie in other folders.
+			$sheets->newFolder('Old')->newFile('Catalog test - Trumpet 1.pdf', 'pdf');
+			$piece->get('Data')->newFile('Catalog test - Full Score.pdf', 'pdf');
 
 			$files = $this->catalog->pieceFiles('manager', $current->getId(), $piece->getId());
 
@@ -118,6 +121,38 @@ class CatalogTest extends TestCase {
 			$this->assertNull($this->catalog->pieceFiles('manager', $current->getId(), $sheets->getId()));
 		} finally {
 			$piece->delete();
+		}
+	}
+
+	public function testTheScoreAndTheBandComeFirst(): void {
+		$current = $this->rootFolder->getUserFolder('admin')->get('Current');
+		$saved = $this->workspaces->get($current->getId());
+		$piece = $current->newFolder('Catalog test');
+		try {
+			$this->workspaces->save($current->getId(), ['names' => ['scoreName' => 'Score', 'bandName' => 'Full band'] + $saved['names']] + $saved);
+			foreach (['Brass.pdf', 'Score.pdf', 'Euphonium.mp3', 'Full band.mp3', 'Show.mp4'] as $name) {
+				$piece->newFile('Catalog test - ' . $name, 'content');
+			}
+
+			$files = $this->catalog->pieceFiles('manager', $current->getId(), $piece->getId());
+
+			$this->assertSame(['Score', 'Brass', 'Full band', 'Euphonium', 'Show'], array_column($files, 'label'));
+		} finally {
+			$piece->delete();
+			$this->workspaces->save($current->getId(), $saved);
+		}
+	}
+
+	public function testASectionShowsItsScoreBeforeTheScoresOfTheGroups(): void {
+		$workspace = $this->workspaces->get($this->sectionsId);
+		$this->workspaces->save($this->sectionsId, ['names' => ['scoreName' => 'Score'] + $workspace['names']] + $workspace);
+		$file = $this->rootFolder->getUserFolder('admin')->get('Sections/Conductor/Sheets')->newFile('March - Brass.pdf', 'pdf');
+		try {
+			$march = $this->catalog->pieces('admin', $this->conductorId)[0];
+
+			$this->assertSame(['Score', 'Brass'], array_slice(array_column($march['files'], 'label'), 0, 2));
+		} finally {
+			$file->delete();
 		}
 	}
 

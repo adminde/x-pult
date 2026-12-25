@@ -197,18 +197,22 @@ test('the tiles load again when a build of the piece ends', async ({ page }) => 
 		overview.recent = [build]
 	})
 	let loads = 0
-	page.on('request', (request) => {
-		if (request.url().includes(`/pieces/${etudeId}/files`)) {
-			loads++
-		}
+	// A build writes the new sheet under the name and the id of the old one.
+	await page.route(`**/apps/pult/api/workspaces/${currentId}/pieces/${etudeId}/files`, async (route: Route) => {
+		loads++
+		await route.fulfill({ json: { files: [{ fileId: 999101, name: 'Etude - Tuba.pdf', label: 'Tuba', kind: 'pdf', path: '/Current/Etude/Etude - Tuba.pdf' }] } })
 	})
 	await openEtude(page)
 	await expect(page.getByTestId('job-line')).toContainText('Build: running')
 	await expect.poll(() => loads).toBe(1)
+	const drawing = page.getByTestId('tile-Tuba').getByTestId('pdf-thumbnail')
+	await drawing.evaluate((element) => element.setAttribute('data-old', ''))
 
 	running = false
 	await expect(page.getByTestId('job-line')).toHaveCount(0)
 	await expect.poll(() => loads).toBe(2)
+	await expect(drawing).toBeVisible()
+	await expect(drawing).not.toHaveAttribute('data-old')
 })
 
 test('a preview of a folder left before it was done does not open later', async ({ page }) => {
@@ -258,6 +262,8 @@ test('a tile opens the sheet as the members see it, with the player', async ({ p
 		await route.fulfill({ json: { files: [
 			file(999101, 'Etude.pdf', '', 'pdf'),
 			file(999102, 'Etude - Trumpet 1.pdf', 'Trumpet 1', 'pdf'),
+			file(999104, 'Etude - Trumpet 1 (Bb).pdf', 'Trumpet 1 (Bb)', 'pdf'),
+			file(999105, 'Etude - Trumpet 2.pdf', 'Trumpet 2', 'pdf'),
 			file(999103, 'Etude - Trumpet 1.mp3', 'Trumpet 1', 'audio'),
 		] } })
 	})
@@ -266,10 +272,16 @@ test('a tile opens the sheet as the members see it, with the player', async ({ p
 	await page.getByTestId('tile-Trumpet 1').click()
 
 	await expect(page).toHaveURL(new RegExp(`#/manage/${currentId}/piece/${etudeId}/view/999102$`))
-	await expect(page.getByRole('tab', { name: 'Trumpet 1' })).toHaveAttribute('aria-selected', 'true')
+	// The tiles choose between the sheets, so beside the open one stand only its variants.
+	await expect(page.getByRole('tab')).toHaveText(['Trumpet 1', 'Trumpet 1 (Bb)'])
+	await expect(page.getByRole('tab', { name: 'Trumpet 1', exact: true })).toHaveAttribute('aria-selected', 'true')
 	await expect(page.getByTestId('player')).toBeVisible()
 	await page.getByRole('navigation', { name: 'Path' }).getByRole('link', { name: 'Etude' }).click()
 	await expect(page.getByTestId('manage-piece')).toBeVisible()
+
+	await page.getByTestId('tile-Trumpet 2').click()
+	await expect(page.getByTestId('player')).toBeVisible()
+	await expect(page.getByRole('tab')).toHaveCount(0)
 })
 
 test('a piece that left the folder shows an empty page', async ({ page }) => {

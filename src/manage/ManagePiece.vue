@@ -3,9 +3,10 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<!-- A sheet opened from a tile shows as the members see it, with the player. -->
+	<!-- A sheet opened from a tile shows as the members see it, with the player. The tiles
+		choose between the sheets, so above the open one stand only its variants. -->
 	<PieceView v-if="openFile"
-		:piece="{ name: piece.name, files }"
+		:piece="{ name: piece.name, files: openFiles }"
 		:section-name="workspace.name"
 		:back-href="pieceHref"
 		:crumbs="[{ name: workspace.name, href: `#/manage/${workspace.fileId}/settings` }, { name: piece.name, href: pieceHref }]"
@@ -20,8 +21,8 @@
 			{{ t('pult', 'The container that builds and distributes the pieces does not run. Ask the admin of Nextcloud to start it; until then no job can start.') }}
 		</NcNoteCard>
 
-		<!-- Build first, then look at the sheets, then distribute: Distribute stands apart in a
-			lighter shade, the rare actions in grey at the end. -->
+		<!-- Build first, then look at the sheets, then distribute: Distribute has a lighter
+			shade, the rare actions stand in grey at the end. -->
 		<div class="manage-piece__actions">
 			<NcButton v-if="piece.musicxml" variant="primary" :disabled="locked" @click="start(workspace.fileId, 'build', piece.id)">
 				<template #icon>
@@ -35,12 +36,11 @@
 				</template>
 				{{ t('pult', 'Upload MusicXML') }}
 			</NcButton>
-			<NcButton class="manage-piece__distribute"
-				variant="secondary"
+			<NcButton variant="secondary"
 				:disabled="locked || !built"
 				@click="start(workspace.fileId, 'distribute', piece.id)">
 				<template #icon>
-					<ShareVariantOutline :size="20" />
+					<FileSendOutline :size="20" />
 				</template>
 				{{ t('pult', 'Distribute') }}
 			</NcButton>
@@ -114,15 +114,15 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ArchiveArrowDownOutline from 'vue-material-design-icons/ArchiveArrowDownOutline.vue'
+import FileSendOutline from 'vue-material-design-icons/FileSendOutline.vue'
 import Hammer from 'vue-material-design-icons/Hammer.vue'
-import ShareVariantOutline from 'vue-material-design-icons/ShareVariantOutline.vue'
 import TextBoxOutline from 'vue-material-design-icons/TextBoxOutline.vue'
 import Upload from 'vue-material-design-icons/Upload.vue'
 import PageHeader from '../components/PageHeader.vue'
 import PieceView from '../components/PieceView.vue'
 import SheetTiles from '../components/SheetTiles.vue'
 import { fetchPieceFiles } from '../api.js'
-import { davUrl, labelOf } from '../files.js'
+import { davUrl, labelOf, withoutVariant } from '../files.js'
 import { actionLabel, jobStateLabel } from './jobs.js'
 import { activeJobOf, cancel, lastJobOf, overviews, replaceMusicXml, start } from './store.js'
 
@@ -143,16 +143,20 @@ const uploading = ref(false)
 const showLog = ref(false)
 // The files a build left in the piece; null until they are loaded.
 const files = ref(null)
+// Counts the loads of the files, since a build writes the new sheets under the same names.
+const loads = ref(0)
 
 const pieceHref = computed(() => `#/manage/${props.workspace.fileId}/piece/${props.piece.id}`)
 const openFile = computed(() => (files.value ?? []).find((file) => file.fileId === props.fileId && file.kind === 'pdf') ?? null)
+const openFiles = computed(() => files.value.filter((file) => file.kind !== 'pdf'
+	|| withoutVariant(file.label) === withoutVariant(openFile.value.label)))
 const running = computed(() => overviews[props.workspace.fileId]?.backendRunning ?? false)
 const active = computed(() => activeJobOf(props.workspace.fileId, props.piece.id))
 const last = computed(() => lastJobOf(props.workspace.fileId, props.piece.id))
 const locked = computed(() => !running.value || active.value !== null)
 const built = computed(() => ['built', 'distributed', 'problems'].includes(props.piece.state))
 const tiles = computed(() => (files.value ?? []).filter((file) => file.kind === 'pdf').map((file) => ({
-	key: file.fileId,
+	key: `${file.fileId}/${loads.value}`,
 	name: labelOf(file),
 	href: `${pieceHref.value}/view/${file.fileId}`,
 	url: davUrl(file.path),
@@ -166,6 +170,7 @@ function tail(log) {
 async function loadFiles() {
 	try {
 		files.value = await fetchPieceFiles(props.workspace.fileId, props.piece.id)
+		loads.value++
 	} catch {
 		files.value = []
 		showError(t('pult', 'The files of the piece could not be loaded'))
@@ -204,10 +209,6 @@ onMounted(loadFiles)
 	align-items: center;
 	gap: 8px;
 	margin: 8px 0 16px;
-}
-
-.manage-piece__distribute {
-	margin-inline-start: 20px;
 }
 
 .manage-piece__spacer {

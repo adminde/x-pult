@@ -32,3 +32,13 @@ export function davUrl(path) {
 export function labelOf(file) {
 	return file.label !== '' ? file.label : file.name.replace(/\.[^.]+$/, '')
 }
+
+/**
+ * The label without a variant in brackets at its end: "Trumpet 1 (Bb)" is a "Trumpet 1".
+ *
+ * @param {string} label the label of a file
+ * @return {string}
+ */
+export function withoutVariant(label) {
+	return label.replace(/\s*\([^)]*\)$/, '')
+}
