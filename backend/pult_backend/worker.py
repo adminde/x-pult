@@ -3,16 +3,18 @@
 """The worker: takes the jobs that managers started in Pult and carries them out as them.
 
 Pult keeps the queue. The worker asks for the next job every few seconds, which also tells
-Pult that the container runs, and reports progress and result back.
+Pult that the container runs, and reports progress and result back. During a job, which can take
+many minutes, it asks for none and tells Pult separately that the container runs.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import tempfile
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 
 from nc_py_api import AsyncNextcloudApp
@@ -25,8 +27,10 @@ from .log import Log
 from .remote import BASE, Remote
 from .settings import settings_of
 
-# Pult counts the container as down 30 seconds after its last claim.
+# Pult counts the container as down 90 seconds after it last asked for a job or reported that it
+# runs, so both stay well below.
 POLL_SECONDS = 3
+ALIVE_SECONDS = 10
 # After an error in the conversation with Pult, such as while Nextcloud restarts. Right after a
 # deploy AppAPI refuses the container for a few seconds, until it has enabled the app.
 RETRY_SECONDS = 10
@@ -53,6 +57,31 @@ async def run(job: dict, remote: Remote, log: Log, actions: dict[str, Action] = 
             logger.error("job %s failed\n%s", job["id"], traceback.format_exc())
             await log.line(str(exc) or type(exc).__name__)
             return "failed", None
+
+
+@contextlib.asynccontextmanager
+async def reported_alive(system: AsyncNextcloudApp, every: float = ALIVE_SECONDS) -> AsyncIterator[None]:
+    """Tells Pult every few seconds that the container runs, for as long as the block takes."""
+    ended = asyncio.Event()
+
+    async def report() -> None:
+        while not ended.is_set():
+            try:
+                await asyncio.wait_for(ended.wait(), every)
+            except TimeoutError:
+                try:
+                    await system.ocs("POST", f"{BASE}/alive")
+                except Exception as exc:  # noqa: BLE001 - the next report may get through
+                    logger.warning("Pult did not hear that the container runs: %s", exc)
+
+    task = asyncio.create_task(report())
+    try:
+        yield
+    finally:
+        # Not cancelled, since a call cut off would leave the connection the worker goes on
+        # using in an unknown state.
+        ended.set()
+        await task
 
 
 async def handle(system: AsyncNextcloudApp, job: dict) -> None:
@@ -101,7 +130,8 @@ async def work() -> None:
                 await asyncio.sleep(POLL_SECONDS)
                 continue
             logger.info("job %s: %s of %s for %s", job["id"], job["action"], job.get("piece") or job["workspace"], job["user"])
-            await handle(system, job)
+            async with reported_alive(system):
+                await handle(system, job)
         except Exception:  # noqa: BLE001 - the worker has to outlive any single failure
             logger.error("the worker failed, trying again", exc_info=True)
             await asyncio.sleep(RETRY_SECONDS)

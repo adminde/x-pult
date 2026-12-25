@@ -31,9 +31,11 @@ use Psr\Log\LoggerInterface;
  * follows compares its plan with the preview's before it changes anything.
  */
 class Jobs {
-	// The container asks for work every few seconds; after this long without a request it
-	// counts as down.
-	public const BACKEND_TIMEOUT = 30;
+	// The container asks for work every few seconds and reports every ten seconds during a
+	// job. After this long without either it counts as down: some steps of a build, such as
+	// reading a large logo, keep it from reporting for a quarter of a minute, and longer on
+	// a slow server.
+	public const BACKEND_TIMEOUT = 90;
 	private const SEEN_KEY = 'backend_seen';
 	private const MUSICXML = ['musicxml', 'xml', 'mxl'];
 
@@ -212,6 +214,13 @@ class Jobs {
 		}
 	}
 
+	/**
+	 * The container works on a job, during which it does not ask for the next one.
+	 */
+	public function alive(): void {
+		$this->seen();
+	}
+
 	public function backendRunning(): bool {
 		$seen = $this->appConfig->getValueInt(Application::APP_ID, self::SEEN_KEY, 0, lazy: true);
 		return $this->time->getTime() - $seen <= self::BACKEND_TIMEOUT;
@@ -373,7 +382,7 @@ class Jobs {
 	}
 
 	/**
-	 * Notes that the container asked for work. Written at most every ten seconds, the key
+	 * Notes that the container called. Written at most every ten seconds, the key
 	 * lazy, so that its polls cost the other requests nothing.
 	 */
 	private function seen(): void {
