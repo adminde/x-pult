@@ -7,10 +7,9 @@
  */
 
 const POSITIONS_KEY = 'XSatzBars'
-// How far above or below a staff a point still belongs to its bars, in points of the PDF:
-// a staff is only as high as a third of a fingertip on a phone, and the dynamics and playing
-// aids around it belong to the bar as well.
-const REACH = 36
+// How far above or below a staff a finger still means its bars, in points of the PDF: on a
+// phone a staff is only as high as a third of a fingertip.
+export const FINGER_REACH = 36
 
 /**
  * @typedef {{ index: number, page: number, x: number, y: number, width: number, height: number }} Position
@@ -55,11 +54,12 @@ function position(values) {
  * @param {number} page the number of the page
  * @param {number} x the distance from the left edge in points
  * @param {number} y the distance from the top edge in points
+ * @param {number} reach how far above or below a staff the point may lie, in points
  * @return {Position|undefined}
  */
-export function barAt(positions, page, x, y) {
+export function barAt(positions, page, x, y, reach) {
 	const distance = (bar) => Math.max(bar.y - y, y - bar.y - bar.height, 0)
 	return positions
-		.filter((bar) => bar.page === page && x >= bar.x && x < bar.x + bar.width && distance(bar) <= REACH)
+		.filter((bar) => bar.page === page && x >= bar.x && x < bar.x + bar.width && distance(bar) <= reach)
 		.sort((one, other) => distance(one) - distance(other))[0]
 }
