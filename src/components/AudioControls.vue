@@ -49,6 +49,16 @@
 			</NcButton>
 		</div>
 		<div class="audio-controls__timeline">
+			<NcButton class="audio-controls__repeat"
+				variant="tertiary"
+				:pressed="repeating"
+				:aria-label="repeatLabel"
+				:title="repeatLabel"
+				@click="emit('repeat'); $event.currentTarget.blur()">
+				<template #icon>
+					<Repeat :size="24" />
+				</template>
+			</NcButton>
 			<div class="audio-controls__slider" :class="{ 'audio-controls__slider--bars': timing }">
 				<template v-for="(mark, index) in marks" :key="index">
 					<!-- The start of the recording needs no tick. -->
@@ -103,6 +113,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import Repeat from 'vue-material-design-icons/Repeat.vue'
 import NumberField from './NumberField.vue'
 import SkipIcon from './SkipIcon.vue'
 import { indexAt } from '../timing.js'
@@ -112,7 +123,13 @@ const props = defineProps({
 	audio: { type: Object, default: null },
 	// The bars and rehearsal marks of the recording; null if it has none.
 	timing: { type: Object, default: null },
+	// The bars chosen to be repeated, as the indexes of the first and the last one, or null for the
+	// whole recording, and whether it repeats.
+	range: { type: Object, default: null },
+	repeating: { type: Boolean, default: false },
 })
+
+const emit = defineEmits(['repeat'])
 
 const playing = ref(false)
 const position = ref(0)
@@ -184,12 +201,20 @@ function skip(direction) {
 		return
 	}
 	const { bars } = props.timing
-	const target = indexAt(bars, now) + direction * SKIP_BARS
+	const target = Math.max(0, indexAt(bars, now)) + direction * SKIP_BARS
 	// Before the first bar lies the count-in, behind the last one the end of the recording.
 	goTo(target < 0 ? 0 : bars[target]?.start ?? props.audio.duration)
 }
 
-const barNumber = computed(() => props.timing?.bars[indexAt(props.timing.bars, position.value)]?.number ?? '–')
+// Before the first bar, at the start and in the count-in, the first one is up next.
+const barNumber = computed(() => props.timing?.bars[Math.max(0, indexAt(props.timing.bars, position.value))]?.number ?? '–')
+const repeatLabel = computed(() => {
+	if (props.range === null || props.timing === null) {
+		return t('pult', 'Repeat the piece')
+	}
+	const [first, last] = [props.range.from, props.range.to].map((index) => props.timing.bars[index]?.number)
+	return first === last ? t('pult', 'Repeat bar {first}', { first }) : t('pult', 'Repeat bars {first} to {last}', { first, last })
+})
 // The highest number and not the one of the last bar, because a score may start its numbers again.
 const lastNumber = computed(() => (props.timing?.bars ?? []).map(({ number }) => number)
 	.reduce((highest, number) => (parseInt(number) > (parseInt(highest) || 0) ? number : highest), '–'))
@@ -264,6 +289,23 @@ function clock(seconds) {
 	margin-inline-start: 8px;
 }
 
+/* Grey as the buttons beside play, on a grey disc while it is on: the coloured fill of a pressed
+   button would compete with play. */
+.audio-controls .audio-controls__repeat {
+	flex: none;
+	/* Closer to the buttons it belongs to than to the timeline. */
+	margin-inline: -12px 10px;
+	border-color: transparent;
+	border-radius: 50%;
+	color: var(--color-text-maxcontrast);
+}
+
+.audio-controls .audio-controls__repeat[aria-pressed="true"],
+.audio-controls .audio-controls__repeat[aria-pressed="true"]:hover:not(:disabled) {
+	background-color: var(--color-background-darker);
+	color: var(--color-main-text);
+}
+
 /* Where the player is narrow the buttons join track and speed in the first line, and the
    timeline takes the second line on its own: the wrapper gives way, so that its two parts
    are laid out by the bar of the player. */
@@ -281,12 +323,21 @@ function clock(seconds) {
 		grid-row: 2;
 		margin-inline-start: 0;
 	}
+
+	/* The first one of its line there, its icon in line with the name of the track above. */
+	.audio-controls .audio-controls__repeat {
+		margin-inline: -5px 4px;
+	}
 }
 
-/* The narrowest phones need every pixel for the speed at the side. */
+/* The narrowest phones need every pixel for the speed at the side and for the timeline. */
 @container player (max-width: 340px) {
 	.audio-controls__buttons {
 		gap: 0;
+	}
+
+	.audio-controls .audio-controls__repeat {
+		margin-inline-end: -4px;
 	}
 }
 

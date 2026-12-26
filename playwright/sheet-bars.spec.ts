@@ -59,6 +59,52 @@ async function expectMarked(page: Page, index: number, bars = BARS) {
 	}).toPass({ timeout: 5000 })
 }
 
+async function dragSheet(page: Page, number: number, from: number[], to: number[]) {
+	const start = await onScreen(page, number, from[0], from[1])
+	const end = await onScreen(page, number, to[0], to[1])
+	await page.mouse.move(start.x, start.y)
+	await page.mouse.down()
+	await page.mouse.move(end.x, end.y, { steps: 5 })
+	await page.mouse.up()
+}
+
+const chosen = (page: Page) => page.getByTestId('chosen-bars')
+const repeat = (page: Page) => page.getByRole('button', { name: /^Repeat (bar|the piece)/ })
+const clear = (page: Page) => page.getByRole('button', { name: 'Clear the chosen bars' })
+
+/** The times the recording jumps back from and to, in turn, until it has done so this often. */
+function jumpsBack(page: Page, count: number) {
+	return audio(page).evaluate((element: HTMLAudioElement, count) => new Promise<number[]>((resolve) => {
+		const turns: number[] = []
+		let last = element.currentTime
+		const watch = () => {
+			if (element.currentTime < last - 1) {
+				turns.push(last, element.currentTime)
+			}
+			last = element.currentTime
+			if (turns.length === 2 * count) {
+				resolve(turns)
+			} else {
+				requestAnimationFrame(watch)
+			}
+		}
+		watch()
+	}), count)
+}
+
+/** The chosen bars are marked by these rows, each with its page, left, top, right and lower edge. */
+async function expectChosen(page: Page, rows: number[][]) {
+	await expect(chosen(page)).toHaveCount(rows.length)
+	for (const [index, [number, left, top, right, lower]] of rows.entries()) {
+		const box = (await chosen(page).nth(index).boundingBox())!
+		const start = await onScreen(page, number, left, top)
+		const end = await onScreen(page, number, right, lower)
+		for (const [is, should] of [[box.x, start.x], [box.y, start.y], [box.x + box.width, end.x], [box.y + box.height, end.y]]) {
+			expect(Math.abs(is - should)).toBeLessThanOrEqual(1)
+		}
+	}
+}
+
 const move = (page: Page, seconds: number) => audio(page).evaluate((element: HTMLAudioElement, to) => { element.currentTime = to }, seconds)
 const play = (page: Page) => audio(page).evaluate((element: HTMLAudioElement) => element.play())
 
@@ -86,23 +132,33 @@ test('a click on a bar plays from there and marks it', async ({ page }) => {
 	await expectMarked(page, 0)
 })
 
-test('a click just above or below a staff counts, one away from the staves does not', async ({ page }) => {
+test('a mouse has to be on the bar to play it', async ({ page }) => {
 	await openMarch(page, pdf(3, BARS))
-
-	// Nearer to the first row, then nearer to the second one.
-	for (const [y, start] of [[170, 6], [250, 6], [265, 14]]) {
-		await clickSheet(page, 1, 240, y)
-		await expect.poll(() => paused(page), { message: `at ${y}` }).toBe(false)
-		await audio(page).evaluate((element: HTMLAudioElement) => element.pause())
-		expect(Math.floor(await time(page)), `at ${y}`).toBe(start)
-	}
-
-	for (const [x, y] of [[240, 100], [30, 210], [570, 210], [240, 500]]) {
+	for (const [x, y] of [[240, 100], [240, 195], [240, 225], [30, 210], [570, 210], [240, 500]]) {
 		await clickSheet(page, 1, x, y)
 	}
 	await page.waitForTimeout(300)
 	expect(await paused(page)).toBe(true)
-	expect(Math.floor(await time(page))).toBe(14)
+	expect(await time(page)).toBe(0)
+})
+
+test('for a finger just above or below a staff counts as well', async ({ browser }) => {
+	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, hasTouch: true })
+	const phone = await context.newPage()
+	await openMarch(phone, pdf(3, BARS))
+	// Nearer to the first row, then nearer to the second one.
+	for (const [y, start] of [[170, 6], [250, 6], [265, 14]]) {
+		const point = await onScreen(phone, 1, 240, y)
+		await phone.touchscreen.tap(point.x, point.y)
+		await expect.poll(() => paused(phone), { message: `at ${y}` }).toBe(false)
+		await audio(phone).evaluate((element: HTMLAudioElement) => element.pause())
+		expect(Math.floor(await time(phone)), `at ${y}`).toBe(start)
+	}
+	const away = await onScreen(phone, 1, 240, 100)
+	await phone.touchscreen.tap(away.x, away.y)
+	await phone.waitForTimeout(300)
+	expect(await paused(phone)).toBe(true)
+	await context.close()
 })
 
 test('the pointer shows a hand only where a click plays a bar', async ({ page }) => {
@@ -115,8 +171,9 @@ test('the pointer shows a hand only where a click plays a bar', async ({ page })
 		})), point)
 	}
 
-	expect(await cursorAt(240, 210)).toBe('pointer')
-	expect(await cursorAt(240, 500)).not.toBe('pointer')
+	for (const [x, y, hand] of [[240, 210, true], [240, 190, false], [240, 202, true], [240, 230, false], [240, 500, false], [530, 310, true], [550, 310, false]] as const) {
+		expect(await cursorAt(x, y) === 'pointer', `at ${x}, ${y}`).toBe(hand)
+	}
 })
 
 test('the mark follows the music and stays on a rest of several bars as a whole', async ({ page }) => {
@@ -339,19 +396,28 @@ for (const viewport of [{ width: 1000, height: 900 }, { width: 375, height: 812 
 	})
 }
 
-test('in full screen the mark shows and the halves turn the pages instead of playing', async ({ page }) => {
+test('in full screen a click plays a bar and only the arrows turn the pages', async ({ page }) => {
 	await openMarch(page, pdf(3, BARS))
 	const count = page.getByTestId('page-count')
 	await goToBar(page, '2')
 	await page.getByRole('button', { name: 'Full screen' }).click()
-	await expect(page.getByRole('button', { name: 'Next', exact: true })).toBeVisible()
+	const next = page.getByRole('button', { name: 'Next', exact: true })
+	await expect(next).toBeVisible()
 	await expectMarked(page, 1)
 
-	await clickSheet(page, 1, 480, 210)
+	await clickSheet(page, 1, 480, 310)
+	await expectMarked(page, 7)
+	expect(await paused(page)).toBe(false)
+	await audio(page).evaluate((element: HTMLAudioElement) => element.pause())
+	await expect(count).toHaveText('Page 1 of 3')
+	await clickSheet(page, 1, 480, 500)
+	await expect(count).toHaveText('Page 1 of 3')
+
+	await next.click()
 	await expect(count).toHaveText('Page 2 of 3')
 	expect(await paused(page)).toBe(true)
-	expect(await time(page)).toBeCloseTo(6, 1)
-
+	await dragSheet(page, 2, [100, 210], [240, 210])
+	await expectChosen(page, [[2, 60, 200, 300, 220]])
 	await goToBar(page, '24')
 	await expect(count).toHaveText('Page 3 of 3')
 	await expectMarked(page, 23)
@@ -487,4 +553,397 @@ test.describe('with a finger', () => {
 		await page.waitForTimeout(300)
 		expect(await paused(page)).toBe(true)
 	})
+})
+
+test('bars drawn over with the mouse stay chosen until a click beside them', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await expect(repeat(page)).toHaveAccessibleName('Repeat the piece')
+
+	// From the third bar of the first row to the second one of the next, and the way back.
+	for (const [from, to] of [[[360, 210], [240, 310]], [[240, 310], [360, 210]]]) {
+		await clickSheet(page, 1, 240, 500)
+		await expect(chosen(page)).toHaveCount(0)
+		await dragSheet(page, 1, from, to)
+		await expectChosen(page, [[1, 300, 200, 540, 220], [1, 60, 300, 300, 320]])
+		await expect(repeat(page)).toHaveAccessibleName('Repeat bars 3 to 6')
+	}
+	// Drawing over bars plays nothing.
+	expect(await paused(page)).toBe(true)
+	expect(await time(page)).toBe(0)
+
+	// A click on one of them plays it, one on another bar or beside the staves gives them up.
+	await clickSheet(page, 1, 480, 210)
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(10)
+	await expect(chosen(page)).toHaveCount(2)
+	await clickSheet(page, 1, 480, 310)
+	await expect(chosen(page)).toHaveCount(0)
+	await expect(repeat(page)).toHaveAccessibleName('Repeat the piece')
+	await dragSheet(page, 1, [100, 210], [170, 210])
+	await expect(repeat(page)).toHaveAccessibleName('Repeat bar 1')
+	await clickSheet(page, 1, 240, 500)
+	await expect(chosen(page)).toHaveCount(0)
+})
+
+test('the chosen bars play over and over until repeating is switched off', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	await repeat(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	await expect.poll(() => paused(page)).toBe(false)
+
+	// Bars 2 and 3 last from 6 to 10; the jump back comes within a few hundredths.
+	const turns = await jumpsBack(page, 2)
+	for (const [index, at] of turns.entries()) {
+		expect(Math.abs(at - (index % 2 === 0 ? 10 : 6))).toBeLessThan(0.15)
+	}
+
+	// From before the bars the music leads into them.
+	await move(page, 4.5)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	// Other bars take their place at once.
+	await dragSheet(page, 1, [100, 310], [240, 310])
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(12)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+
+	await repeat(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+	await expect.poll(() => time(page), { timeout: 8000 }).toBeGreaterThan(16.3)
+	expect(await paused(page)).toBe(false)
+	await expect(chosen(page)).toHaveCount(1)
+})
+
+test('a jump behind the repeated bars ends repeating, so does a click beside them', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	await repeat(page).click()
+	await goToBar(page, '12')
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(26)
+
+	await repeat(page).click()
+	await expect.poll(() => time(page)).toBeLessThan(10)
+	await clickSheet(page, 1, 480, 310)
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(18)
+	await expect(repeat(page)).toHaveAccessibleName('Repeat the piece')
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+	expect(await paused(page)).toBe(false)
+})
+
+test('the last bars repeat although the recording ends with them', async ({ page }) => {
+	// The last bar starts two seconds before the end of the recording.
+	const bars = TIMES.bars.map(([number], index) => [number, 12 + 2 * index] as [string, number])
+	await openMarch(page, pdf(3, BARS), { times: { bars } })
+	await goToBar(page, '24')
+	await expect(page.getByTestId('page-count')).toHaveText('Page 3 of 3')
+	await dragSheet(page, 3, [480, 310], [500, 310])
+	await repeat(page).click()
+
+	// The recording is a little shorter than its last bar.
+	const end = await audio(page).evaluate((element: HTMLAudioElement) => element.duration)
+	expect(end).toBeLessThan(60)
+	for (const [index, at] of (await jumpsBack(page, 2)).entries()) {
+		expect(Math.abs(at - (index % 2 === 0 ? end : 58))).toBeLessThan(0.15)
+	}
+	await expect.poll(() => paused(page)).toBe(false)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('repeating the last bars of a page does not turn it', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [480, 310], [500, 310])
+	await page.evaluate(() => {
+		const count = document.querySelector('[data-testid="page-count"]')!
+		Object.assign(window, { turned: [] })
+		new MutationObserver(() => (window as any).turned.push(count.textContent)).observe(count, { characterData: true, childList: true, subtree: true })
+	})
+	await repeat(page).click()
+
+	await jumpsBack(page, 4)
+	expect(await page.evaluate(() => (window as any).turned)).toEqual([])
+	await expectMarked(page, 7)
+})
+
+test('the repeat button finds room at every width', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	for (const width of [1280, 1130, 820, 700, 375, 320]) {
+		await page.setViewportSize({ width, height: 900 })
+		const box = async (item: ReturnType<typeof repeat>) => (await item.boundingBox())!
+		const slider = page.getByRole('slider', { name: 'Position' })
+		await expect.poll(async () => (await box(slider)).width, { message: `at ${width}` }).toBeGreaterThan(130)
+		const [button, timeline] = [await box(repeat(page)), await box(slider)]
+		expect(button.x, `at ${width}`).toBeGreaterThanOrEqual(0)
+		expect(button.x + button.width, `at ${width}`).toBeLessThanOrEqual(timeline.x)
+		const last = await box(page.getByTestId('last-bar'))
+		expect(last.x, `at ${width}`).toBeGreaterThanOrEqual(timeline.x + timeline.width)
+		expect(last.x + last.width, `at ${width}`).toBeLessThanOrEqual(width)
+		if (width <= 430) {
+			const play = await box(page.getByTestId('player').getByRole('button', { name: 'Play', exact: true }))
+			expect(Math.abs(play.x + play.width / 2 - width / 2), `at ${width}`).toBeLessThanOrEqual(1)
+		}
+	}
+})
+
+test('a rest of several bars is chosen and repeated as a whole', async ({ page }) => {
+	const bars: Bar[] = [[0, 1, 60, 200, 120, 20], [1, 1, 180, 200, 240, 20], [6, 1, 420, 200, 120, 20]]
+	await openMarch(page, pdf(1, bars))
+	await dragSheet(page, 1, [200, 210], [400, 210])
+
+	await expectChosen(page, [[1, 180, 200, 420, 220]])
+	await expect(repeat(page)).toHaveAccessibleName('Repeat bars 2 to 6')
+})
+
+test('the chosen bars stay on another sheet and with another recording that has them', async ({ page }) => {
+	await servePdf(page, /March - Trumpet 1 \(Bb\)\.pdf$/, pdf(3, BARS))
+	await serveMp3(page, /March - Full band\.mp3$/, mp3(TIMES))
+	await serveMp3(page, /March - Trumpet 1 \(slow\)\.mp3$/, mp3(null))
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+
+	await page.getByRole('tab', { name: 'Trumpet 1 (Bb)' }).click()
+	await expectChosen(page, [[1, 180, 200, 420, 220]])
+	await repeat(page).click()
+	await page.getByTestId('track').selectOption({ label: 'Full band' })
+	await expect(audio(page)).toHaveAttribute('src', /Full%20band/)
+	await expect.poll(() => paused(page)).toBe(false)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	await expect.poll(() => time(page), { timeout: 8000 }).toBeGreaterThan(9)
+	await expect.poll(() => time(page), { timeout: 8000 }).toBeLessThan(7)
+
+	await page.getByTestId('track').selectOption({ label: 'Trumpet 1 (slow)' })
+	await expect(chosen(page)).toHaveCount(0)
+	await expect(repeat(page)).toHaveAccessibleName('Repeat the piece')
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('a finger that rests on a bar draws over others, one that moves at once turns the page', async ({ browser }) => {
+	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, hasTouch: true, isMobile: true })
+	const page = await context.newPage()
+	await openMarch(page, pdf(3, BARS))
+	const count = page.getByTestId('page-count')
+	const client = await context.newCDPSession(page)
+	const drag = async (number: number, from: number[], to: number[], rest: number) => {
+		const start = await onScreen(page, number, from[0], from[1])
+		const end = await onScreen(page, number, to[0], to[1])
+		await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] })
+		await page.waitForTimeout(rest)
+		for (let step = 1; step <= 8; step++) {
+			const point = { x: start.x + (end.x - start.x) * step / 8, y: start.y + (end.y - start.y) * step / 8 }
+			await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+		}
+		await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+	}
+
+	await drag(1, [480, 210], [240, 310], 600)
+	await expectChosen(page, [[1, 420, 200, 540, 220], [1, 60, 300, 300, 320]])
+	await expect(count).toHaveText('Page 1 of 3')
+	expect(await paused(page)).toBe(true)
+
+	await drag(1, [480, 210], [240, 210], 0)
+	await expect(count).toHaveText('Page 2 of 3')
+	expect(await paused(page)).toBe(true)
+
+	// Pages below each other scroll under a finger that moves at once, not under one that chooses.
+	await viewer(page).dispatchEvent('pointermove')
+	await page.getByTestId('zoom').selectOption('width')
+	await expect(viewer(page).locator('canvas')).toHaveCount(3)
+	const top = () => viewer(page).evaluate((element) => element.getBoundingClientRect().top)
+	const there = await top()
+	await drag(1, [240, 310], [240, 210], 600)
+	await expectChosen(page, [[1, 180, 200, 540, 220], [1, 60, 300, 300, 320]])
+	expect(await top()).toBeCloseTo(there, 0)
+	await drag(1, [240, 310], [240, 210], 0)
+	await expect.poll(top).toBeLessThan(there - 50)
+	await context.close()
+})
+
+test('a jump right after choosing another track leads back to the music', async ({ page }) => {
+	await serveMp3(page, /March - Full band\.mp3$/, mp3(TIMES))
+	await openMarch(page, pdf(3, BARS))
+	await goToBar(page, '3')
+	await expectMarked(page, 2)
+	await page.keyboard.press('ArrowRight')
+	await expect(page.getByTestId('page-count')).toHaveText('Page 2 of 3')
+
+	// The jump comes while the player is still on its way to the place of the last track.
+	await audio(page).evaluate((element: HTMLAudioElement) => {
+		element.addEventListener('loadedmetadata', () => { element.currentTime = 10 }, { once: true })
+	})
+	await page.getByTestId('track').selectOption({ label: 'Full band' })
+	await expect(page.getByTestId('page-count')).toHaveText('Page 1 of 3')
+	await expectMarked(page, 3)
+})
+
+test('the repeat button stays grey while the pointer rests on it', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	const colors = () => repeat(page).evaluate((button) => {
+		const { backgroundColor, color } = getComputedStyle(button)
+		return [backgroundColor, color]
+	})
+	await repeat(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	// The colours fade into each other for a moment.
+	await page.waitForTimeout(400)
+	const hovered = await colors()
+	await page.mouse.move(0, 0)
+	await page.waitForTimeout(400)
+
+	expect(hovered).toEqual(await colors())
+	const [red, green, blue] = hovered[0].match(/\d+/g)!.map(Number)
+	expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(10)
+})
+
+test('a press that ends unseen, a menu press and another finger leave the bars alone', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	const send = async (type: string, x: number, y: number, init: PointerEventInit) => {
+		const point = await onScreen(page, 1, x, y)
+		await viewer(page).locator('canvas').first().evaluate((canvas, { type, point, init }) => {
+			canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, clientX: point.x, clientY: point.y, ...init }))
+		}, { type, point, init })
+	}
+	const mouse = { pointerId: 1, pointerType: 'mouse' }
+
+	// The button is let go outside of the page, the pointer comes back without it.
+	await send('pointerdown', 240, 210, { ...mouse, buttons: 1 })
+	await send('pointermove', 360, 210, { ...mouse, buttons: 0 })
+	await expect(chosen(page)).toHaveCount(0)
+	await send('pointerdown', 240, 210, { ...mouse, buttons: 1, ctrlKey: true })
+	await send('pointermove', 360, 210, { ...mouse, buttons: 1 })
+	await expect(chosen(page)).toHaveCount(0)
+
+	// A palm on the screen is cancelled while a finger draws.
+	const finger = { pointerId: 2, pointerType: 'touch' }
+	await send('pointerdown', 240, 210, finger)
+	await expect(chosen(page)).toHaveCount(1)
+	await send('pointercancel', 240, 500, { ...finger, pointerId: 3, isPrimary: false })
+	await send('pointermove', 360, 210, finger)
+	await send('pointerup', 360, 210, finger)
+	await expectChosen(page, [[1, 180, 200, 420, 220]])
+
+	// Older browsers do not tell what a click was made with.
+	await send('pointerdown', 240, 240, { ...mouse, buttons: 1 })
+	const point = await onScreen(page, 1, 240, 240)
+	await viewer(page).locator('canvas').first().evaluate((canvas, { x, y }) => {
+		canvas.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }))
+	}, point)
+	await expect(chosen(page)).toHaveCount(0)
+	expect(await paused(page)).toBe(true)
+})
+
+test('the button at the end of the chosen bars gives them up and plays nothing', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await expect(clear(page)).toHaveCount(0)
+	await dragSheet(page, 1, [360, 210], [240, 310])
+
+	// It lies on the upper corner at the end of the last row.
+	const box = (await clear(page).boundingBox())!
+	const corner = await onScreen(page, 1, 300, 300)
+	expect(Math.abs(box.x + box.width / 2 - corner.x)).toBeLessThanOrEqual(1)
+	expect(Math.abs(box.y + box.height / 2 - corner.y)).toBeLessThanOrEqual(1)
+	await clear(page).click()
+	await expect(chosen(page)).toHaveCount(0)
+	await expect(clear(page)).toHaveCount(0)
+	expect(await paused(page)).toBe(true)
+	expect(await time(page)).toBe(0)
+
+	// The keyboard gives them up too, also after the mouse was let go beside the pages.
+	const start = await onScreen(page, 1, 240, 210)
+	const end = await onScreen(page, 1, 360, 210)
+	const player = (await page.getByTestId('player').boundingBox())!
+	await page.mouse.move(start.x, start.y)
+	await page.mouse.down()
+	await page.mouse.move(end.x, end.y, { steps: 5 })
+	await page.mouse.move(player.x + 5, player.y + 5)
+	await page.mouse.up()
+	await expect(chosen(page)).not.toHaveCount(0)
+	await clear(page).press('Enter')
+	await expect(chosen(page)).toHaveCount(0)
+
+	// While the bars are repeated the music goes on behind them.
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	await repeat(page).click()
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(6)
+	await clear(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+	await expect.poll(() => time(page), { timeout: 8000 }).toBeGreaterThan(10.3)
+	expect(await paused(page)).toBe(false)
+})
+
+test('a finger gives up the chosen bars with the button too, also beside its disc', async ({ browser }) => {
+	const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, hasTouch: true, isMobile: true })
+	const page = await context.newPage()
+	await openMarch(page, pdf(3, BARS))
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	const box = (await clear(page).boundingBox())!
+	await page.touchscreen.tap(box.x + box.width / 2, box.y - 6)
+	await expect(chosen(page)).toHaveCount(0)
+	expect(await paused(page)).toBe(true)
+
+	// A click that still comes from the finger that has chosen the bars does not give them up.
+	const { x, y } = await onScreen(page, 1, 240, 210)
+	const finger = { bubbles: true, isPrimary: true, pointerId: 5, pointerType: 'touch', clientX: x, clientY: y }
+	const sheet = viewer(page).locator('canvas').first()
+	await sheet.dispatchEvent('pointerdown', finger)
+	await expect(chosen(page)).toHaveCount(1)
+	await sheet.dispatchEvent('pointerup', finger)
+	await clear(page).dispatchEvent('click', { detail: 1 })
+	await page.waitForTimeout(200)
+	await expect(chosen(page)).toHaveCount(1)
+
+	// Nor does the button turn the page after a finger has scrolled elsewhere.
+	await sheet.dispatchEvent('pointerdown', { ...finger, clientX: (await onScreen(page, 1, 580, 240)).x })
+	await sheet.dispatchEvent('pointercancel', finger)
+	await clear(page).tap()
+	await expect(chosen(page)).toHaveCount(0)
+	await page.waitForTimeout(300)
+	await expect(page.getByTestId('page-count')).toHaveText('Page 1 of 3')
+	await context.close()
+})
+
+test('without chosen bars the whole piece begins again after its end', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	await repeat(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	// It only switches repeating on.
+	await page.waitForTimeout(300)
+	expect(await paused(page)).toBe(true)
+
+	const end = await audio(page).evaluate((element: HTMLAudioElement) => element.duration)
+	await move(page, end - 1.5)
+	await expect(page.getByTestId('page-count')).toHaveText('Page 3 of 3')
+	await play(page)
+	const [from, to] = await jumpsBack(page, 1)
+	expect(Math.abs(from - end)).toBeLessThan(0.15)
+	expect(to).toBeLessThan(0.15)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+	// The sheets go back to the beginning during the count-in, before the first bar at 4.
+	await expect(page.getByTestId('page-count')).toHaveText('Page 1 of 3')
+	expect(await time(page)).toBeLessThan(4)
+	expect(await paused(page)).toBe(false)
+
+	// A jump to the end begins again too.
+	await move(page, end)
+	await expect.poll(() => time(page)).toBeLessThan(3)
+	expect(await paused(page)).toBe(false)
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'true')
+
+	// Bars chosen meanwhile take the place of the piece at once.
+	await dragSheet(page, 1, [240, 210], [360, 210])
+	await expect.poll(() => time(page)).toBeGreaterThanOrEqual(6)
+	expect((await jumpsBack(page, 1))[1]).toBeGreaterThanOrEqual(5.9)
+})
+
+test('a recording without bars repeats as a whole', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS), { times: null })
+	await repeat(page).click()
+	const end = await audio(page).evaluate((element: HTMLAudioElement) => element.duration)
+	await move(page, end - 1)
+	await play(page)
+	expect((await jumpsBack(page, 1))[1]).toBeLessThan(0.15)
+	await repeat(page).click()
+	await expect(repeat(page)).toHaveAttribute('aria-pressed', 'false')
+	await move(page, end - 0.5)
+	await expect.poll(() => paused(page)).toBe(true)
+	expect(await time(page)).toBeGreaterThan(end - 0.1)
 })

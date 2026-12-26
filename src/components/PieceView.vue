@@ -44,7 +44,9 @@
 				:fullscreen="fullscreen"
 				:bar="playedBar"
 				:bar-count="barCount"
+				:range="range"
 				@play-bar="player.playBar($event)"
+				@select="range = $event"
 				@toggle-fullscreen="toggleFullscreen" />
 			<p v-else class="piece__empty">
 				{{ t('pult', 'No sheets for this piece.') }}
@@ -79,6 +81,7 @@
 			<MediaPlayer ref="player"
 				:tracks="audios"
 				:part="selectedPdf ? labelOf(selectedPdf) : ''"
+				:range="range"
 				@bar="playedBar = $event"
 				@bar-count="barCount = $event"
 				@move="viewer?.follow()" />
@@ -87,7 +90,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import OpenInNew from 'vue-material-design-icons/OpenInNew.vue'
 import MediaPlayer from './MediaPlayer.vue'
@@ -120,6 +123,16 @@ const viewer = ref(null)
 const playedBar = ref(null)
 const barCount = ref(0)
 
+// The bars chosen in a sheet to be repeated, as the indexes of the first and the last one. They
+// stay when another sheet or recording of the piece is chosen, unless the recording does not
+// have them.
+const range = ref(null)
+watch(barCount, (count) => {
+	if (range.value !== null && range.value.to >= count) {
+		range.value = null
+	}
+})
+
 const article = ref(null)
 const bar = ref(null)
 const barHeight = ref(0)
@@ -139,10 +152,23 @@ async function toggleFullscreen() {
 		return
 	}
 	fullscreen.value = true
-	if (article.value.requestFullscreen) {
-		await article.value.requestFullscreen().catch(() => {})
+	try {
+		await article.value.requestFullscreen()
+	} catch {
+		// Nextcloud lays its header over whatever stands in its content. Only a popover gets
+		// above it without being moved in the page, which would stop the recording.
+		if (fullscreen.value && article.value?.showPopover) {
+			article.value.popover = 'manual'
+			article.value.showPopover()
+		}
 	}
 }
+
+watch(fullscreen, (on) => {
+	if (!on) {
+		article.value.popover = null
+	}
+})
 
 function onFullscreenChange() {
 	if (document.fullscreenElement === null) {
@@ -248,6 +274,13 @@ function pauseOthers(event) {
 	position: fixed;
 	inset: 0;
 	z-index: 10000;
+	/* A popover would be as large as its content, with a frame around it. */
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	border: none;
+	color: inherit;
 	display: flex;
 	flex-direction: column;
 	padding: 8px var(--pult-padding-right) 0 var(--pult-padding-left);

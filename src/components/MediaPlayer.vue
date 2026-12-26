@@ -34,16 +34,21 @@
 				:aria-label="labelOf(selected)"
 				preload="metadata"
 				@loadedmetadata="resume"
-				@play="follow(); moved()"
+				@play="onPlay"
 				@pause="readBar"
 				@timeupdate="readBar"
-				@seeking="moved"
-				@seeked="resuming = false" />
-			<AudioControls class="media-player__controls" :audio="audio" :timing="timing" />
+				@seeking="onSeeking"
+				@ended="onEnded" />
+			<AudioControls class="media-player__controls"
+				:audio="audio"
+				:timing="timing"
+				:range="range"
+				:repeating="repeating"
+				@repeat="toggleRepeat" />
 			<SpeedField v-model="speed"
 				class="media-player__field"
 				:audio="audio"
-				:tempi="timing?.tempi ?? []" />
+				:timing="timing" />
 		</div>
 	</section>
 </template>
@@ -52,7 +57,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { davUrl, labelOf, withoutVariant } from '../files.js'
-import { fetchTiming, indexAt } from '../timing.js'
+import { fetchTiming, indexAt, reached } from '../timing.js'
 import AudioControls from './AudioControls.vue'
 import SpeedField from './SpeedField.vue'
 
@@ -60,6 +65,8 @@ const props = defineProps({
 	tracks: { type: Array, required: true },
 	// The label of the part on the music stand; the track that brings it out plays first.
 	part: { type: String, default: '' },
+	// The bars that can be repeated, as the indexes of the first and the last one, or null.
+	range: { type: Object, default: null },
 })
 
 // "bar" brings the index of the bar the recording is at, null before the first one, in a
@@ -84,11 +91,30 @@ watch(() => selected.value?.path, async (path) => {
 	}
 }, { immediate: true })
 
+const repeating = ref(false)
+// The times between which the recording is repeated, null while it is not: those of the chosen
+// bars, without any the whole recording.
+const loop = computed(() => {
+	if (!repeating.value) {
+		return null
+	}
+	if (props.range === null) {
+		return { start: 0, end: Infinity }
+	}
+	const bars = timing.value?.bars
+	return bars?.[props.range.to] === undefined
+		? null
+		: { start: bars[props.range.from].start, end: bars[props.range.to].end }
+})
+
 // Where to go on when the next track has loaded: switching from the band to the own part
 // keeps the place in the piece and keeps playing.
 let pending = null
-// Whether the player itself goes to that place, which is no jump of somebody.
-let resuming = false
+// What the player does by itself, going on with a track or back to the start of the repeated
+// bars, is no jump and no start of somebody: the time it goes to, null for none, and whether it
+// starts the recording.
+let ownSeek = null
+let ownPlay = false
 
 /**
  * The practice track of the part: the one named like the part, else the one named like the
@@ -114,16 +140,27 @@ function resume() {
 	// A new source resets the rate to the default rate, so both are set.
 	element.defaultPlaybackRate = speed.value
 	element.playbackRate = speed.value
+	// The events of the last track do not come any more.
+	ownSeek = null
+	ownPlay = false
 	if (pending === null) {
 		return
 	}
 	const { time, playing, jump } = pending
 	pending = null
-	resuming = !jump
 	element.currentTime = Math.min(time, element.duration || time)
-	if (playing) {
-		element.play().catch(() => {})
+	if (!jump) {
+		ownSeek = element.currentTime
 	}
+	if (playing) {
+		play(!jump)
+	}
+}
+
+function play(own) {
+	// One that plays already sends no event, nor does a browser that refuses to play.
+	ownPlay = own && audio.value.paused
+	audio.value.play().catch(() => { ownPlay = false })
 }
 
 watch(timing, (found) => {
@@ -140,6 +177,9 @@ function readBar() {
 	if (element === null || pending !== null) {
 		return
 	}
+	if (behindLoop() && !element.seeking && !element.paused) {
+		repeat()
+	}
 	const waiting = element.paused && element.currentTime === 0
 	const index = timing.value === null || waiting ? -1 : indexAt(timing.value.bars, element.currentTime)
 	const found = index < 0 ? null : index
@@ -149,10 +189,41 @@ function readBar() {
 	}
 }
 
-function moved() {
-	readBar()
-	if (!resuming) {
+function onPlay() {
+	follow()
+	if (!ownPlay) {
 		emit('move')
+	}
+	ownPlay = false
+}
+
+// Whether the recording has left what is repeated at its end, which is that of the recording
+// where it is cut short. It is judged as the bars are, or the sheets would already turn to the
+// next one.
+function behindLoop() {
+	return loop.value !== null && reached(Math.min(loop.value.end, audio.value.duration), audio.value.currentTime)
+}
+
+function onSeeking() {
+	readBar()
+	const own = ownSeek !== null && Math.abs(audio.value.currentTime - ownSeek) < 0.02
+	ownSeek = null
+	if (own) {
+		return
+	}
+	// Who jumps behind the repeated bars wants to go on from there. Before them it is the
+	// lead-in. Nothing lies behind the whole recording.
+	if (props.range !== null && behindLoop()) {
+		repeating.value = false
+	}
+	emit('move')
+}
+
+// The repeated bars may end with the recording, which may stop before it can go back.
+function onEnded() {
+	if (loop.value !== null && audio.value.paused) {
+		repeat()
+		play(true)
 	}
 }
 
@@ -181,8 +252,34 @@ function playBar(index) {
 		return
 	}
 	audio.value.currentTime = start
-	audio.value.play().catch(() => {})
+	play(false)
 }
+
+function repeat() {
+	audio.value.currentTime = loop.value.start
+	ownSeek = audio.value.currentTime
+}
+
+function toggleRepeat() {
+	repeating.value = !repeating.value
+	// Chosen bars play at once. The whole recording just goes on, to begin again after its end.
+	if (repeating.value && props.range !== null) {
+		playBar(props.range.from)
+	}
+}
+
+watch(() => props.range, (range) => {
+	if (range === null) {
+		repeating.value = false
+	} else if (loop.value !== null) {
+		// Other bars chosen while some are repeated take their place at once.
+		if (pending !== null) {
+			pending = { ...pending, time: loop.value.start, jump: true }
+		} else {
+			audio.value.currentTime = loop.value.start
+		}
+	}
+})
 
 defineExpose({ playBar })
 
