@@ -12,7 +12,7 @@ from xsatz.config import Settings
 from xsatz.distribute import BAND, SCORE, target_name
 from xsatz.parts import MAX_PAGES, render_parts
 from xsatz.render import default_style, render
-from xsatz.theme import parse_color, stamp_logo
+from xsatz.theme import load_logo, parse_color, stamp_logo
 
 from . import soundfonts
 from .log import Log
@@ -93,18 +93,27 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     files: list[Path] = []
     warnings: list[str] = []
 
+    # Converting a large SVG takes many seconds, so all sheets share the logo read here.
+    logo = None
+    if settings.logo:
+        try:
+            logo = await asyncio.to_thread(load_logo, settings.logo)
+        except ValueError as error:
+            raise BuildFailed(
+                "The logo cannot be read, the file seems to be damaged. "
+                "Upload it again in the settings or choose another PNG, JPEG or SVG file."
+            ) from error
+        warnings += logo.warnings
+
     # MuseScore runs for minutes; in a thread of its own the container keeps answering the
     # heartbeat of AppAPI meanwhile.
     score = await asyncio.to_thread(render, local, out, "pdf", default_style(), mscz=settings.mscz)
     if not score.ok:
         raise BuildFailed(f"MuseScore could not set the score:\n{score.log}")
     titles = score.prepared.titles if score.prepared else None
-    if settings.logo:
+    if logo:
         block = [titles.label, *titles.lines] if titles else []
-        stamp = await asyncio.to_thread(
-            stamp_logo, score.outputs[0], settings.logo, color, title_block=block, rules=settings.rules
-        )
-        warnings += stamp.warnings
+        await asyncio.to_thread(stamp_logo, score.outputs[0], logo, color, title_block=block, rules=settings.rules)
     without_bars = [] if score.positions else [score.outputs[0]]
     files += score.outputs
     if score.mscz:
@@ -118,17 +127,16 @@ async def build(job: dict, settings: Settings, remote: Remote, work: Path, log: 
     documents = [(part, parts.margin, True) for part in parts.parts]
     documents += [(group, parts.group_margin, False) for group in parts.groups]
     for part, margin, fits in documents:
-        if settings.logo:
-            stamp = await asyncio.to_thread(
+        if logo:
+            await asyncio.to_thread(
                 stamp_logo,
                 part.output,
-                settings.logo,
+                logo,
                 color,
                 margin=margin,
                 title_block=[part.name, *lines],
                 rules=settings.rules,
             )
-            warnings += stamp.warnings
         if fits and part.pages > MAX_PAGES:
             warnings.append(f"{part.name} needs more than {MAX_PAGES} pages")
         if not part.positions:
