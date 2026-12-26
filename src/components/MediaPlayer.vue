@@ -33,7 +33,12 @@
 				:src="davUrl(selected.path)"
 				:aria-label="labelOf(selected)"
 				preload="metadata"
-				@loadedmetadata="resume" />
+				@loadedmetadata="resume"
+				@play="follow(); moved()"
+				@pause="readBar"
+				@timeupdate="readBar"
+				@seeking="moved"
+				@seeked="resuming = false" />
 			<AudioControls class="media-player__controls" :audio="audio" :timing="timing" />
 			<SpeedField v-model="speed"
 				class="media-player__field"
@@ -44,10 +49,10 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@nextcloud/l10n'
 import { davUrl, labelOf, withoutVariant } from '../files.js'
-import { fetchTiming } from '../timing.js'
+import { fetchTiming, indexAt } from '../timing.js'
 import AudioControls from './AudioControls.vue'
 import SpeedField from './SpeedField.vue'
 
@@ -56,6 +61,11 @@ const props = defineProps({
 	// The label of the part on the music stand; the track that brings it out plays first.
 	part: { type: String, default: '' },
 })
+
+// "bar" brings the index of the bar the recording is at, null before the first one, in a
+// recording without bars and as long as it waits at its start. "bar-count" brings how many bars
+// the recording has, "move" tells that somebody has started it or jumped in it.
+const emit = defineEmits(['bar', 'bar-count', 'move'])
 
 const audio = ref(null)
 const speed = ref(1)
@@ -77,6 +87,8 @@ watch(() => selected.value?.path, async (path) => {
 // Where to go on when the next track has loaded: switching from the band to the own part
 // keeps the place in the piece and keeps playing.
 let pending = null
+// Whether the player itself goes to that place, which is no jump of somebody.
+let resuming = false
 
 /**
  * The practice track of the part: the one named like the part, else the one named like the
@@ -93,7 +105,7 @@ function preferredTrack() {
 watch(selectedId, () => {
 	const element = audio.value
 	if (element !== null) {
-		pending = { time: element.currentTime, playing: !element.paused }
+		pending = { time: element.currentTime, playing: !element.paused, jump: false }
 	}
 })
 
@@ -105,13 +117,74 @@ function resume() {
 	if (pending === null) {
 		return
 	}
-	const { time, playing } = pending
+	const { time, playing, jump } = pending
 	pending = null
+	resuming = !jump
 	element.currentTime = Math.min(time, element.duration || time)
 	if (playing) {
 		element.play().catch(() => {})
 	}
 }
+
+watch(timing, (found) => {
+	emit('bar-count', found?.bars.length ?? 0)
+	readBar()
+})
+
+let frame = 0
+let bar = null
+
+function readBar() {
+	const element = audio.value
+	// A track that is still loading stands at 0 until it goes on where the last one was.
+	if (element === null || pending !== null) {
+		return
+	}
+	const waiting = element.paused && element.currentTime === 0
+	const index = timing.value === null || waiting ? -1 : indexAt(timing.value.bars, element.currentTime)
+	const found = index < 0 ? null : index
+	if (found !== bar) {
+		bar = found
+		emit('bar', bar)
+	}
+}
+
+function moved() {
+	readBar()
+	if (!resuming) {
+		emit('move')
+	}
+}
+
+// The element reports its time only about four times a second, which is late for a fast bar,
+// so while it plays the bar is read before every picture the browser draws.
+function follow() {
+	window.cancelAnimationFrame(frame)
+	readBar()
+	if (audio.value !== null && !audio.value.paused) {
+		frame = window.requestAnimationFrame(follow)
+	}
+}
+
+onBeforeUnmount(() => window.cancelAnimationFrame(frame))
+
+/**
+ * Play the recording from the start of a bar.
+ *
+ * @param {number} index the index of the bar
+ */
+function playBar(index) {
+	const { start } = timing.value.bars[index]
+	if (pending !== null) {
+		// The track is still loading and starts there once it can.
+		pending = { time: start, playing: true, jump: true }
+		return
+	}
+	audio.value.currentTime = start
+	audio.value.play().catch(() => {})
+}
+
+defineExpose({ playBar })
 
 watch(speed, (rate) => {
 	if (audio.value !== null) {
