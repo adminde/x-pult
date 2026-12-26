@@ -264,11 +264,18 @@ class JobsTest extends TestCase {
 		$this->assertSame([Job::FAILED, 'The container restarted during the job'], [$left->getState(), $left->getLog()]);
 	}
 
-	public function testTheContainerCountsAsDownAfterThirtySecondsWithoutAClaim(): void {
-		$this->appConfig->method('getValueInt')->willReturnOnConsecutiveCalls(self::NOW - 30, self::NOW - 31);
+	public function testTheContainerCountsAsDownAfterNinetySecondsWithoutARequest(): void {
+		$this->appConfig->method('getValueInt')->willReturnOnConsecutiveCalls(self::NOW - 90, self::NOW - 91);
 
 		$this->assertTrue($this->jobs->backendRunning());
 		$this->assertFalse($this->jobs->backendRunning());
+	}
+
+	public function testAContainerThatWorksOnAJobCountsAsRunning(): void {
+		$this->appConfig->method('getValueInt')->willReturn(self::NOW - 31);
+		$this->appConfig->expects($this->once())->method('setValueInt')->with('pult', 'backend_seen', self::NOW);
+
+		$this->jobs->alive();
 	}
 
 	/**

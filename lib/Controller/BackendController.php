@@ -54,6 +54,17 @@ class BackendController extends OCSController {
 		return new DataResponse([]);
 	}
 
+	/**
+	 * Called during a job, so that the page does not take a long build for a container that is down.
+	 */
+	#[ExAppRequired]
+	#[NoCSRFRequired]
+	#[ApiRoute(verb: 'POST', url: '/api/v1/backend/alive')]
+	public function alive(): DataResponse {
+		$this->jobs->alive();
+		return new DataResponse([]);
+	}
+
 	#[ExAppRequired]
 	#[NoCSRFRequired]
 	#[ApiRoute(verb: 'POST', url: '/api/v1/backend/jobs/{id}/progress', requirements: ['id' => '\d+'])]

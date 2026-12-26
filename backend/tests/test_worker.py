@@ -6,12 +6,13 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from fakes import Nextcloud
+from pult_backend import worker
 from pult_backend.build import BuildFailed, find_source, target_of
 from pult_backend.log import Log
 from pult_backend.remote import Remote
 from pult_backend.settings import settings_of
 from pult_backend.remote import BASE
-from pult_backend.worker import FINISH_TRIES, finish, run
+from pult_backend.worker import FINISH_TRIES, finish, reported_alive, run
 from xsatz.files import Entry
 
 P = PurePosixPath
@@ -196,3 +197,61 @@ def test_the_worker_gives_up_the_end_of_a_job_after_some_tries():
     asyncio.run(finish(system, job(), "failed", Log(), None, delay=0))
 
     assert len(system.calls) == FINISH_TRIES
+
+
+def test_the_worker_tells_pult_during_a_job_that_the_container_runs():
+    system = System(failures=1)
+
+    async def job_that_takes_a_while():
+        async with reported_alive(system, every=0.01):
+            while len(system.calls) < 3:
+                await asyncio.sleep(0.005)
+        after = len(system.calls)
+        await asyncio.sleep(0.05)
+        return after
+
+    after = asyncio.run(asyncio.wait_for(job_that_takes_a_while(), 5))
+
+    # Also after a call that failed, and no longer once the job has ended.
+    assert set(system.calls) == {("POST", f"{BASE}/alive", None)}
+    assert len(system.calls) == after
+
+
+def test_a_job_that_fails_ends_the_reports():
+    system = System(failures=0)
+
+    async def failing():
+        with pytest.raises(RuntimeError):
+            async with reported_alive(system, every=0.01):
+                while not system.calls:
+                    await asyncio.sleep(0.005)
+                raise RuntimeError("no user")
+        return asyncio.all_tasks() - {asyncio.current_task()}
+
+    assert asyncio.run(asyncio.wait_for(failing(), 5)) == set()
+
+
+def test_the_worker_reports_while_it_works_on_a_job(monkeypatch):
+    calls = []
+
+    class Pult:
+        async def ocs(self, method, path, json=None):
+            calls.append(path.removeprefix(f"{BASE}/"))
+            if calls.count("claim") == 2:
+                raise asyncio.CancelledError
+            return {"job": job()} if calls[-1] == "claim" else []
+
+    async def handle(system, job):
+        while "alive" not in calls:
+            await asyncio.sleep(0.005)
+        calls.append("handled")
+
+    monkeypatch.setattr(worker, "AsyncNextcloudApp", Pult)
+    monkeypatch.setattr(worker, "handle", handle)
+    monkeypatch.setattr(worker, "reported_alive", lambda system: reported_alive(system, every=0.01))
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(asyncio.wait_for(worker.work(), 5))
+
+    assert calls[:3] == ["reset", "claim", "alive"]
+    assert calls[-2:] == ["handled", "claim"]
