@@ -38,9 +38,13 @@
 				</button>
 			</div>
 			<PdfViewer v-if="selectedPdf"
+				ref="viewer"
 				:url="davUrl(selectedPdf.path)"
 				:bottom-inset="barHeight"
 				:fullscreen="fullscreen"
+				:bar="playedBar"
+				:bar-count="barCount"
+				@play-bar="player.playBar($event)"
 				@toggle-fullscreen="toggleFullscreen" />
 			<p v-else class="piece__empty">
 				{{ t('pult', 'No sheets for this piece.') }}
@@ -72,7 +76,12 @@
 			scroll, and the piece is at least as high as the page, so that no space opens below
 			the bar when the sheets are shorter than the screen. -->
 		<div ref="bar" class="piece__bar">
-			<MediaPlayer :tracks="audios" :part="selectedPdf ? labelOf(selectedPdf) : ''" />
+			<MediaPlayer ref="player"
+				:tracks="audios"
+				:part="selectedPdf ? labelOf(selectedPdf) : ''"
+				@bar="playedBar = $event"
+				@bar-count="barCount = $event"
+				@move="viewer?.follow()" />
 		</div>
 	</article>
 </template>
@@ -103,6 +112,13 @@ const midis = computed(() => props.piece.files.filter((file) => file.kind === 'm
 
 const selectedPdfId = ref(props.initialPdfId)
 const selectedPdf = computed(() => pdfs.value.find((file) => file.fileId === selectedPdfId.value) ?? pdfs.value[0])
+
+// The bar the recording is at and how many it has, so that the sheets can mark the one and
+// know whether their bars are those of the recording.
+const player = ref(null)
+const viewer = ref(null)
+const playedBar = ref(null)
+const barCount = ref(0)
 
 const article = ref(null)
 const bar = ref(null)

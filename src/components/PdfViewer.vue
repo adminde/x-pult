@@ -95,7 +95,10 @@
 					'pdf-viewer__pages--fitted': mode !== 'scroll',
 					'pdf-viewer__pages--spread': mode === 'spread',
 					'pdf-viewer__pages--zoomed': mode === 'scroll' && zoom !== 'page' && zoom !== 'width',
-				}" />
+					'pdf-viewer__pages--playable': pointed,
+				}"
+				@click="playBarAt"
+				@pointermove="pointed = barUnder($event) !== undefined" />
 			<!-- In full screen each half of the sheets turns the pages, like the edges of a book;
 				the arrows show where. The class button-vue keeps Nextcloud's global button style,
 				with its background and border, off these transparent halves. -->
@@ -120,7 +123,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { n, t } from '@nextcloud/l10n'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -131,6 +134,7 @@ import FullscreenExit from 'vue-material-design-icons/FullscreenExit.vue'
 import MagnifyMinusOutline from 'vue-material-design-icons/MagnifyMinusOutline.vue'
 import MagnifyPlusOutline from 'vue-material-design-icons/MagnifyPlusOutline.vue'
 import { drawPage, openPdf } from '../pdf.js'
+import { barAt, readPositions } from '../positions.js'
 
 const props = defineProps({
 	url: { type: String, required: true },
@@ -139,15 +143,22 @@ const props = defineProps({
 	bottomInset: { type: Number, default: 0 },
 	// The piece fills the screen; the pages are always fitted then and turned at the sides.
 	fullscreen: { type: Boolean, default: false },
+	// The index of the bar the recording is at, null if it is at none.
+	bar: { type: Number, default: null },
+	// How many bars the recording has, 0 for one that does not know its bars.
+	barCount: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['toggle-fullscreen'])
+const emit = defineEmits(['toggle-fullscreen', 'play-bar'])
 
 // Below this height a fitted page is too small to play from, so the pages stay one below
 // the other at the full width instead, unless the piece fills the screen.
 const MIN_PAGE_HEIGHT = 480
 const GAP = 12
 const SWIPE_DISTANCE = 60
+// Room between the top of the view and a bar scrolled there, for the controls that float at
+// the top.
+const BAR_MARGIN = 72
 // Each device keeps the zoom it was last given: a phone reads at the page width, a tablet
 // on a music stand shows whole pages.
 const ZOOM_KEY = 'pult.zoom'
@@ -226,6 +237,23 @@ let swipe = null
 let swipedAt = -Infinity
 let idleTimer = null
 
+// The pages as they are drawn, each with its number, its element and its size in points, and
+// the layout they are drawn for.
+let drawn = []
+let drawnFor = { width: 0, fullscreen: false }
+// The place of every bar on the sheet, and the one that is marked as being played.
+const positions = shallowRef([])
+let marked = null
+// Whether the sheets turn along with the music. Who turns or scrolls away while it plays is
+// reading something else and is left there, until the music gets there or jumps.
+let following = true
+const marker = document.createElement('div')
+marker.className = 'pdf-viewer__marker'
+marker.dataset.testid = 'played-bar'
+marker.hidden = props.bar === null
+// Whether the pointer is at a bar that a click plays.
+const pointed = ref(false)
+
 const idle = ref(false)
 
 function wake() {
@@ -289,12 +317,13 @@ async function render() {
 		return
 	}
 	renderedKey = key
+	drawnFor = { width, fullscreen: props.fullscreen }
 	mode.value = next
 	const numbers = next === 'scroll'
 		? Array.from({ length: doc.numPages }, (_, index) => index + 1)
 		: [first.value, first.value + 1].slice(0, step.value).filter((number) => number <= doc.numPages)
 	const current = ++renderNumber
-	const canvases = []
+	const sheets = []
 	try {
 		for (const number of numbers) {
 			const page = await doc.getPage(number)
@@ -309,7 +338,10 @@ async function render() {
 			}[next]
 			const canvas = await drawPage(page, scale)
 			canvas.setAttribute('aria-label', t('pult', 'Page {number}', { number }))
-			canvases.push(canvas)
+			const element = document.createElement('div')
+			element.className = 'pdf-viewer__page'
+			element.append(canvas)
+			sheets.push({ number, element, width: unscaled.width, height: unscaled.height })
 		}
 	} catch (error) {
 		if (current === renderNumber) {
@@ -319,7 +351,181 @@ async function render() {
 		return
 	}
 	if (current === renderNumber) {
-		pages.value.replaceChildren(...canvases)
+		drawn = sheets
+		pages.value.replaceChildren(...sheets.map(({ element }) => element))
+		placeMarker()
+	}
+}
+
+/**
+ * Draw the pages again after the room for them or the zoom has changed, and stay with the music
+ * if the sheets follow it.
+ */
+async function redraw() {
+	if (marked !== null && following) {
+		first.value = marked.page
+	}
+	await render()
+	// A sheet that nobody has played yet stays at its title.
+	if (props.bar !== null && marked !== null && following) {
+		showMarked()
+	}
+}
+
+// The bars of the sheet that can be played. A sheet with more bars than the recording belongs to
+// another version of the piece, whose bars are at other times.
+const playable = computed(() => positions.value.every(({ index }) => index < props.barCount) ? positions.value : [])
+
+/**
+ * The bar under the pointer.
+ *
+ * @param {MouseEvent} event the event of the pointer
+ * @return {import('../positions.js').Position|undefined}
+ */
+function barUnder(event) {
+	const sheet = drawn.find(({ element }) => element.contains(event.target))
+	if (sheet === undefined) {
+		return undefined
+	}
+	const box = sheet.element.getBoundingClientRect()
+	return barAt(
+		playable.value,
+		sheet.number,
+		(event.clientX - box.left) / box.width * sheet.width,
+		(event.clientY - box.top) / box.height * sheet.height,
+	)
+}
+
+function playBarAt(event) {
+	const bar = barUnder(event)
+	if (bar !== undefined && !justSwiped()) {
+		emit('play-bar', bar.index)
+	}
+}
+
+/**
+ * The outline that shows the bar being played. Bars of rest drawn as one stand under the first
+ * of them, so it is the last one that begins at the bar or before it. Before the first bar it is
+ * the one the music begins with.
+ */
+function markedPosition() {
+	return playable.value.findLast(({ index }) => index <= props.bar) ?? playable.value[0] ?? null
+}
+
+// Moves the marker to the bar being played, and the sheets along with it.
+function mark() {
+	marker.hidden = props.bar === null
+	const position = markedPosition()
+	if (position === marked) {
+		return
+	}
+	marked = position
+	placeMarker()
+	// Before the first bar there is nothing to follow yet, only a jump there leads to it.
+	if (marked === null || props.bar === null) {
+		return
+	}
+	if (following) {
+		showMarked()
+	} else {
+		following = showsMarked()
+	}
+}
+
+/**
+ * Show the bar being played and follow the music from there, after it has started or jumped.
+ */
+async function follow() {
+	following = true
+	// The bar it jumped to arrives with the next update.
+	await nextTick()
+	if (marked !== null && following) {
+		showMarked()
+	}
+}
+
+defineExpose({ follow })
+
+// Scrolling away stops the sheets from following, scrolling back lets them follow again. The
+// browser also scrolls by itself when the layout changes, which says nothing about the reader.
+function onScroll(event) {
+	const settled = drawnFor.width === pages.value?.clientWidth && drawnFor.fullscreen === props.fullscreen
+	if (mode.value === 'scroll' && marker.isConnected && settled && event.target.contains(pages.value)) {
+		following = showsMarked()
+	}
+}
+
+// The marker is measured in shares of the page, so that it fits at every size.
+function placeMarker() {
+	const sheet = drawn.find(({ number }) => number === marked?.page)
+	if (sheet === undefined) {
+		marker.remove()
+		return
+	}
+	const share = (length, whole) => `${length / whole * 100}%`
+	marker.style.left = share(marked.x, sheet.width)
+	marker.style.top = share(marked.y, sheet.height)
+	marker.style.width = share(marked.width, sheet.width)
+	marker.style.height = share(marked.height, sheet.height)
+	sheet.element.append(marker)
+}
+
+/**
+ * How much of the marker is in view, in CSS pixels in both directions, with the corner of
+ * the view that it is measured in.
+ */
+function markerInView() {
+	const parent = scrollParentOf(container.value)
+	const root = parent === document.documentElement
+	const view = root ? { top: 0, bottom: window.innerHeight } : parent.getBoundingClientRect()
+	const sides = pages.value.getBoundingClientRect()
+	const bottom = Math.min(view.bottom, window.innerHeight) - props.bottomInset
+	const box = marker.getBoundingClientRect()
+	return {
+		parent,
+		top: view.top,
+		left: sides.left,
+		box,
+		height: Math.min(box.bottom, bottom) - Math.max(box.top, view.top),
+		width: Math.min(box.right, sides.right) - Math.max(box.left, sides.left),
+		viewHeight: bottom - view.top,
+		viewWidth: sides.width,
+	}
+}
+
+// Whether the bar being played is in view, or its page where whole pages are shown.
+function showsMarked() {
+	if (mode.value !== 'scroll') {
+		return marked !== null && firstPageFor(marked.page) === first.value
+	}
+	const { height, width } = markerInView()
+	return height > 0 && width > 0
+}
+
+// In a spread the pages are turned two at a time, so an even page stands on the right.
+function firstPageFor(page) {
+	return mode.value === 'spread' && page % 2 === 0 ? page - 1 : page
+}
+
+/**
+ * Turn or scroll to the marked bar, unless it is in view.
+ */
+function showMarked() {
+	if (mode.value !== 'scroll') {
+		first.value = firstPageFor(marked.page)
+		render()
+		return
+	}
+	if (!marker.isConnected) {
+		return
+	}
+	const { parent, top, left, box, height, width, viewHeight, viewWidth } = markerInView()
+	// Of a bar larger than the view, such as one of a zoomed score, half a view is enough.
+	if (height < Math.min(box.height, viewHeight / 2) - 1) {
+		parent.scrollTop += box.top - top - BAR_MARGIN
+	}
+	if (width < Math.min(box.width, viewWidth / 2) - 1) {
+		pages.value.scrollLeft += box.left - left - GAP
 	}
 }
 
@@ -339,12 +545,13 @@ function turn(direction) {
 		return
 	}
 	first.value = target
+	following = showsMarked()
 	render()
 }
 
 function jump(direction) {
-	const canvases = [...pages.value.children]
-	if (canvases.length === 0) {
+	const sheets = [...pages.value.children]
+	if (sheets.length === 0) {
 		return
 	}
 	const parent = scrollParentOf(pages.value)
@@ -353,15 +560,15 @@ function jump(direction) {
 	// The page being read is the last one that begins in the upper third of the view.
 	const line = top + (root ? window.innerHeight : parent.clientHeight) / 3
 	let index = 0
-	canvases.forEach((canvas, number) => {
-		if (canvas.getBoundingClientRect().top <= line) {
+	sheets.forEach((sheet, number) => {
+		if (sheet.getBoundingClientRect().top <= line) {
 			index = number
 		}
 	})
 	// Back goes to the start of the page being read first, if that start is out of view.
 	const target = direction > 0
-		? canvases[index + 1]
-		: canvases[canvases[index].getBoundingClientRect().top < top - 8 ? index : index - 1]
+		? sheets[index + 1]
+		: sheets[sheets[index].getBoundingClientRect().top < top - 8 ? index : index - 1]
 	target?.scrollIntoView({ block: 'start' })
 }
 
@@ -398,10 +605,14 @@ function swipeEnd(event) {
 	}
 }
 
-// A swipe that ends on the half it started on also clicks it; that click is not a second
-// turn.
+// A swipe also clicks what it started and ended on. That click neither turns the pages a
+// second time nor plays a bar.
+function justSwiped() {
+	return performance.now() - swipedAt <= 500
+}
+
 function sideClick(direction) {
-	if (performance.now() - swipedAt > 500) {
+	if (!justSwiped()) {
 		turn(direction)
 	}
 }
@@ -413,6 +624,9 @@ async function load() {
 	renderedKey = ''
 	first.value = 1
 	renderNumber++
+	positions.value = []
+	marked = null
+	drawn = []
 	pages.value?.replaceChildren()
 	const previous = documentTask
 	pdfDocument = null
@@ -424,8 +638,17 @@ async function load() {
 		if (current !== loadNumber) {
 			return
 		}
+		const found = await readPositions(doc)
+		if (current !== loadNumber) {
+			return
+		}
 		pdfDocument = doc
 		pageCount.value = doc.numPages
+		positions.value = found
+		// Another sheet of the piece opens where the recording is.
+		marked = markedPosition()
+		first.value = props.bar === null ? 1 : marked?.page ?? 1
+		following = marked === null || marked.page === first.value
 	} catch (error) {
 		if (current === loadNumber) {
 			console.error('X-Pult: the PDF could not be loaded', error)
@@ -436,11 +659,14 @@ async function load() {
 	}
 	loading.value = false
 	await render()
+	if (current === loadNumber && props.bar !== null && marked !== null && following) {
+		showMarked()
+	}
 }
 
 function scheduleRender() {
 	window.clearTimeout(resizeTimer)
-	resizeTimer = window.setTimeout(render, 200)
+	resizeTimer = window.setTimeout(redraw, 200)
 }
 
 watch(() => props.url, load)
@@ -451,8 +677,9 @@ watch(() => props.fullscreen, async () => {
 })
 watch(zoom, (value) => {
 	window.localStorage.setItem(ZOOM_KEY, value)
-	render()
+	redraw()
 })
+watch([() => props.bar, playable], mark)
 
 onMounted(() => {
 	load()
@@ -461,6 +688,8 @@ onMounted(() => {
 	// The visible height changes with the window, not with the viewer itself.
 	window.addEventListener('resize', scheduleRender)
 	window.addEventListener('keydown', onKeydown)
+	// Scroll events do not bubble, and the element that scrolls lies outside the viewer.
+	document.addEventListener('scroll', onScroll, { capture: true, passive: true })
 	wake()
 })
 
@@ -468,6 +697,7 @@ onBeforeUnmount(() => {
 	observer?.disconnect()
 	window.removeEventListener('resize', scheduleRender)
 	window.removeEventListener('keydown', onKeydown)
+	document.removeEventListener('scroll', onScroll, { capture: true })
 	window.clearTimeout(resizeTimer)
 	window.clearTimeout(idleTimer)
 	loadNumber++
@@ -645,6 +875,38 @@ onBeforeUnmount(() => {
 	.pdf-viewer__side-arrow {
 		transition: none;
 	}
+}
+
+/* As wide as its page also where the pages are stretched to the full width, because the
+   marker is placed in shares of it. */
+.pdf-viewer__pages :deep(.pdf-viewer__page) {
+	position: relative;
+	flex: none;
+	width: fit-content;
+}
+
+/* Nextcloud gives every element the default cursor, so the hand is set on the pages themselves
+   and not only around them. */
+.pdf-viewer__pages--playable :deep(*) {
+	cursor: pointer;
+}
+
+/* Laid over the bar like a highlighter: the notes under it stay black. It stands out a little
+   above and below the staff. Before the first bar it is hidden but keeps its place, so that
+   the sheets find where the music begins. */
+.pdf-viewer__pages :deep(.pdf-viewer__marker) {
+	position: absolute;
+	border-radius: 3px;
+	outline: 3px solid;
+	outline-color: color-mix(in srgb, var(--color-primary-element) 25%, white);
+	background-color: color-mix(in srgb, var(--color-primary-element) 25%, white);
+	mix-blend-mode: multiply;
+	pointer-events: none;
+}
+
+.pdf-viewer__pages :deep(.pdf-viewer__marker[hidden]) {
+	display: block;
+	visibility: hidden;
 }
 
 .pdf-viewer__pages :deep(canvas) {
