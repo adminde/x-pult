@@ -196,7 +196,7 @@ test('the bar under the mouse turns grey until the mouse leaves it, rests or dra
 	expect(red).toBe(green)
 	expect(green).toBe(blue)
 	expect(red).toBeGreaterThan(200)
-	expect(red).toBeLessThan(245)
+	expect(red).toBeLessThan(220)
 
 	await moveTo(240, 250)
 	await expect(pointed).toHaveCount(0)

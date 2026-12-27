@@ -1152,9 +1152,10 @@ onBeforeUnmount(() => {
 	background-color: color-mix(in srgb, var(--color-primary-element) 14%, white);
 }
 
-/* A fixed grey, because the paper is white in the dark theme too. */
+/* A fixed grey, because the paper is white in the dark theme too. A lighter one is lost between
+   the lines of the staff where a whole page is small. */
 .pdf-viewer__pages :deep(.pdf-viewer__pointed) {
-	background-color: #e4e4e4;
+	background-color: #d3d3d3;
 }
 
 /* A pointer that rests is not about to click, and the sheet is there to be read. */
