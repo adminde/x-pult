@@ -21,8 +21,8 @@ tarball (`make appstore`, see [dev/README.md](dev/README.md)) and unpack it into
 `custom_apps` folder of the Nextcloud container of AIO:
 
 ```
-docker cp build/artifacts/pult-1.2.0.tar.gz nextcloud-aio-nextcloud:/tmp/
-docker exec nextcloud-aio-nextcloud tar -xzf /tmp/pult-1.2.0.tar.gz -C /var/www/html/custom_apps
+docker cp build/artifacts/pult-1.3.0.tar.gz nextcloud-aio-nextcloud:/tmp/
+docker exec nextcloud-aio-nextcloud tar -xzf /tmp/pult-1.3.0.tar.gz -C /var/www/html/custom_apps
 docker exec nextcloud-aio-nextcloud chown -R www-data:www-data /var/www/html/custom_apps/pult
 docker exec -u www-data nextcloud-aio-nextcloud php occ app:enable pult
 ```
@@ -72,11 +72,11 @@ the deploy daemon of AppAPI that AIO offers
 
    ```
    docker exec -u www-data nextcloud-aio-nextcloud php occ app_api:daemon:list
-   docker exec -u www-data nextcloud-aio-nextcloud php occ app_api:app:register pult_backend harp_aio --info-xml https://raw.githubusercontent.com/adminde/x-pult/v1.2.0/backend/appinfo/info.xml --wait-finish
+   docker exec -u www-data nextcloud-aio-nextcloud php occ app_api:app:register pult_backend harp_aio --info-xml https://raw.githubusercontent.com/adminde/x-pult/v1.3.0/backend/appinfo/info.xml --wait-finish
    ```
 
    Use the daemon name the list shows in place of `harp_aio`. AppAPI pulls the image
-   `ghcr.io/adminde/x-pult-backend:1.2.0` and starts it.
+   `ghcr.io/adminde/x-pult-backend:1.3.0` and starts it.
 
 To update, after the app: `occ app_api:app:update pult_backend --info-xml` with the URL of the
 new tag. App and container always have the same version.
