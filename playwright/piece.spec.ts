@@ -4,7 +4,7 @@
  */
 
 import { expect, type Page, test } from '@playwright/test'
-import { login } from './helpers'
+import { chooseSpeed, login } from './helpers'
 
 async function openPiece(page: Page, user: string, section: string, piece: string) {
 	await login(page, user)
@@ -113,12 +113,12 @@ test('an open select keeps its highlighted choice while the recording plays', as
 	})
 	// An open select moves its choice before it commits it with a change event; the player
 	// must not put the old choice back while the time runs.
-	await page.getByTestId('speed').evaluate((select: HTMLSelectElement) => {
+	await track(page).evaluate((select: HTMLSelectElement) => {
 		select.selectedIndex = 1
 	})
 	await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeGreaterThan(1)
 
-	expect(await page.getByTestId('speed').evaluate((select: HTMLSelectElement) => select.selectedIndex)).toBe(1)
+	expect(await track(page).evaluate((select: HTMLSelectElement) => select.selectedIndex)).toBe(1)
 })
 
 test('switching the PDF keeps the audio playing', async ({ page }) => {
@@ -159,7 +159,7 @@ test('the speed slows the track down and stays when the track changes', async ({
 	await openPiece(page, 'member1', 'Trumpet 1', 'March')
 	const audio = player(page).locator('audio')
 
-	await page.getByTestId('speed').selectOption({ label: '75 %' })
+	await chooseSpeed(page, '75 %')
 	await expect.poll(() => audio.evaluate((element: HTMLAudioElement) => element.playbackRate)).toBe(0.75)
 	await track(page).selectOption({ label: 'Full band' })
 
@@ -284,10 +284,10 @@ test('every key a page turner sends turns the page, also right after choosing a 
 	}
 
 	await track(page).selectOption({ label: 'Full band' })
-	await page.getByTestId('speed').selectOption({ label: '75 %' })
+	await chooseSpeed(page, '75 %')
 	await page.keyboard.press('ArrowDown')
 	await expect(pageCount(page)).toHaveText('Page 2 of 3')
-	await expect(page.getByTestId('speed').locator('option:checked')).toHaveText('75 %')
+	await expect(page.getByRole('combobox', { name: 'Set the speed in percent' })).toHaveValue('75')
 })
 
 test('at the page width the keys jump to the start of the next page', async ({ page }) => {
@@ -406,12 +406,45 @@ test('the controls fade out while the pointer rests, keys leave them out, a move
 	await center()
 	await expect(islands.first()).toHaveCSS('opacity', '1')
 
-	// In full screen the arrows fade as well, while the halves of the sheets still turn.
+	// In full screen the arrows fade as well, but still turn the pages.
 	await page.getByRole('button', { name: 'Full screen' }).click()
 	const back = page.getByRole('button', { name: 'Back', exact: true })
 	await expect(back.locator('.pdf-viewer__side-arrow')).toHaveCSS('opacity', '0', { timeout: 6000 })
 	await back.click()
 	await expect(pageCount(page)).toHaveText('Pages 1 and 2 of 3')
+})
+
+test('without the full screen of the browser the piece fills the window and plays on', async ({ page }) => {
+	// As on an iPhone, whose Safari puts only videos into full screen.
+	await page.addInitScript(() => Object.assign(Element.prototype, { requestFullscreen: undefined }))
+	await openPiece(page, 'admin', 'Conductor', 'Overture')
+	const audio = player(page).locator('audio')
+	await audio.evaluate((element: HTMLAudioElement) => {
+		element.muted = true
+		element.loop = true
+		return element.play()
+	})
+	const covered = () => page.locator('.piece').evaluate((piece) => {
+		const { x, y, width, height } = piece.getBoundingClientRect()
+		// Nothing of Nextcloud lies above the corners.
+		const corners = [[1, 1], [innerWidth - 2, 1], [1, innerHeight - 2], [innerWidth - 2, innerHeight - 2]]
+		return x === 0 && y === 0 && width === innerWidth && height === innerHeight
+			&& corners.every(([x, y]) => piece.contains(document.elementFromPoint(x, y)))
+	})
+
+	await page.getByRole('button', { name: 'Full screen' }).click()
+	await expect.poll(covered).toBe(true)
+	expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false)
+	await page.keyboard.press('Escape')
+	await expect(page.getByRole('navigation', { name: 'Path' })).toBeVisible()
+	expect(await covered()).toBe(false)
+
+	await page.getByRole('button', { name: 'Full screen' }).click()
+	await expect.poll(covered).toBe(true)
+	await page.getByRole('button', { name: 'Exit full screen' }).click()
+	await expect(page.locator('#header')).toBeVisible()
+	expect(await covered()).toBe(false)
+	expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false)
 })
 
 test('the section in the path returns to the piece list', async ({ page }) => {

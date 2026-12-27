@@ -49,6 +49,14 @@ export async function login(page: Page, user: string): Promise<void> {
 }
 
 /**
+ * Set the speed of the recording by an entry of its list, such as "75 %".
+ */
+export async function chooseSpeed(page: Page, name: string): Promise<void> {
+	await page.getByRole('button', { name: 'Choose a speed' }).click()
+	await page.getByRole('option', { name, exact: true }).click()
+}
+
+/**
  * A call of the app's JSON API from a page where the user is logged in.
  */
 export async function api(page: Page, method: string, path: string, body?: unknown): Promise<{ status: number, data: any }> {

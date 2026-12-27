@@ -11,7 +11,7 @@ import { mp3, serveMp3, type Times } from './mp3'
 // which holds the count-in, in bar 9 and in bar 17.
 const MEDLEY: Times = {
 	bars: Array.from({ length: 24 }, (_, index) => [String(index + 1), 4 + 2 * index]),
-	marks: [['1 – First song', 0], ['9 – Zweiter Song für später', 20], ['17', 36]],
+	marks: [['1. First song', 0], ['9. Zweiter Song für später', 20], ['17', 36]],
 }
 
 const player = (page: Page) => page.getByTestId('player')
@@ -39,11 +39,13 @@ async function goToBar(page: Page, number: string) {
 	await bar(page).press('Enter')
 }
 
-test('the bar being played stands beside the time, the count-in belongs to none', async ({ page }) => {
+test('the bar being played stands beside the time, the first one from the start on', async ({ page }) => {
 	const ranges = await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3(MEDLEY))
 	await openMarch(page)
 
-	await expect(bar(page)).toHaveValue('–')
+	await expect(bar(page)).toHaveValue('1')
+	await seek(page, 2)
+	await expect(bar(page)).toHaveValue('1')
 	await expect(player(page).getByTestId('last-bar')).toHaveText('/24')
 	await seek(page, 4)
 	await expect(bar(page)).toHaveValue('1')
@@ -170,15 +172,15 @@ test('the buttons beside play jump five bars, to the start and the end at the ed
 test('the rehearsal marks stand on the time line and lead to their place', async ({ page }) => {
 	await serveMp3(page, /March - Trumpet 1\.mp3$/, mp3(MEDLEY))
 	await openMarch(page)
-	const second = '9 – Zweiter Song für später'
+	const second = '9. Zweiter Song für später'
 
-	await expect(player(page).getByTestId('mark')).toHaveText(['1 – First song', second, '17'])
-	await expect(mark(page, '1 – First song')).toHaveAttribute('aria-current', 'true')
+	await expect(player(page).getByTestId('mark')).toHaveText(['1. First song', second, '17'])
+	await expect(mark(page, '1. First song')).toHaveAttribute('aria-current', 'true')
 	await mark(page, second).click()
 	await expect.poll(() => time(page)).toBeCloseTo(20, 1)
 	await expect(bar(page)).toHaveValue('9')
 	await expect(mark(page, second)).toHaveAttribute('aria-current', 'true')
-	await expect(mark(page, '1 – First song')).not.toHaveAttribute('aria-current', 'true')
+	await expect(mark(page, '1. First song')).not.toHaveAttribute('aria-current', 'true')
 
 	// The tick stands under the middle of the thumb when the recording is at the mark.
 	const slider = (await position(page).boundingBox())!
@@ -217,7 +219,7 @@ test('the timeline keeps room at every width and nothing overlaps', async ({ pag
 		// The field stands a pixel higher than the track, which puts its digits level with it.
 		expect(field.y + field.height / 2 + 1, `at ${width}`).toBeCloseTo(timeline.y + timeline.height / 2, 0)
 		const last = await box(row[2])
-		const speed = await box(page.getByTestId('speed'))
+		const speed = await box(player(page).locator('.speed-field'))
 		expect(last.x + last.width <= speed.x || last.y >= speed.y + speed.height, `at ${width}`).toBe(true)
 	}
 })
@@ -275,7 +277,7 @@ test('on a short timeline the ticks stay and only the current mark shows its nam
 		await seek(page, 40)
 		await expect(player(page).getByTestId('tick')).toHaveCount(2)
 		await expect(player(page).getByTestId('mark').filter({ visible: true })).toHaveText(['17'])
-		for (const item of [position(page), bar(page), player(page).getByTestId('last-bar'), page.getByTestId('speed')]) {
+		for (const item of [position(page), bar(page), player(page).getByTestId('last-bar'), player(page).locator('.speed-field')]) {
 			const box = (await item.boundingBox())!
 			expect(box.x).toBeGreaterThanOrEqual(0)
 			expect(box.x + box.width).toBeLessThanOrEqual(width)
@@ -432,7 +434,7 @@ test('the speed has its icon at every width', async ({ page }) => {
 	for (const width of [1280, 375, 320]) {
 		await page.setViewportSize({ width, height: 812 })
 		await expect(player(page).locator('.play-speed-icon')).toBeVisible()
-		const box = (await page.getByTestId('speed').boundingBox())!
+		const box = (await player(page).locator('.speed-field').boundingBox())!
 		expect(box.x + box.width).toBeLessThanOrEqual(width)
 	}
 })

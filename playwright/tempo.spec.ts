@@ -4,20 +4,22 @@
  */
 
 import { expect, type Page, test } from '@playwright/test'
-import { login } from './helpers'
+import { chooseSpeed, login } from './helpers'
 import { mp3, serveMp3, type Times } from './mp3'
 
 // Two songs of 20 seconds at 108 and 160 beats per minute and a third at a tempo with a half.
 const MEDLEY: Times = {
 	bars: Array.from({ length: 28 }, (_, index) => [String(index + 1), 2 * index]),
-	marks: [['1 – First song', 0], ['11 – Second song', 20], ['21', 40]],
+	marks: [['1. First song', 0], ['11. Second song', 20], ['21', 40]],
 	tempi: [[0, 108], [20, 160], [40, 72.5]],
 }
 
 const player = (page: Page) => page.getByTestId('player')
 const audio = (page: Page) => player(page).locator('audio')
 const position = (page: Page) => player(page).getByRole('slider', { name: 'Position' })
-const beats = (page: Page) => player(page).getByRole('textbox', { name: 'Set the beats per minute' })
+const beats = (page: Page) => player(page).getByRole('combobox', { name: 'Set the beats per minute' })
+const share = (page: Page) => player(page).getByRole('combobox', { name: 'Set the speed in percent' })
+const options = (page: Page) => page.getByRole('listbox', { name: 'Speed' }).getByRole('option')
 const percent = (page: Page) => player(page).getByTestId('percent')
 const rate = (page: Page) => audio(page).evaluate((element: HTMLAudioElement) => element.playbackRate)
 
@@ -47,7 +49,7 @@ test('the tempo follows the marks of the score', async ({ page }) => {
 	await expect(beats(page)).toHaveValue('73')
 	await position(page).fill('5')
 	await expect(beats(page)).toHaveValue('108')
-	await expect(page.getByTestId('speed')).toHaveCount(0)
+	await expect(share(page)).toHaveCount(0)
 })
 
 test('typed beats set a share of the tempo that holds for every song', async ({ page }) => {
@@ -98,6 +100,116 @@ test('beats too slow or too fast to play stop at half and one and a half', async
 	await expect(beats(page)).toHaveValue('162')
 })
 
+test('the list offers steps of a quarter, in beats where the score has a tempo', async ({ page }) => {
+	await openMarch(page)
+	const list = page.getByRole('listbox', { name: 'Speed' })
+	const entries = options(page)
+	await expect(list).toBeHidden()
+
+	await beats(page).click()
+	await expect(entries).toHaveText(['54 BPM', '81 BPM', '108 BPM', '135 BPM', '162 BPM'])
+	await expect(list.getByRole('option', { selected: true })).toHaveText('108 BPM')
+	await entries.nth(1).click()
+	await expect(list).toBeHidden()
+	await expect(beats(page)).toHaveValue('81')
+	await expect(percent(page)).toHaveText('75 %')
+	expect(await rate(page)).toBe(0.75)
+
+	// The entries follow the tempo of the song.
+	await position(page).fill('30')
+	await beats(page).click()
+	await expect(entries).toHaveText(['80 BPM', '120 BPM', '160 BPM', '200 BPM', '240 BPM'])
+	// A typed number counts while the list is open.
+	await beats(page).pressSequentially('144')
+	await beats(page).press('Enter')
+	await expect(list).toBeHidden()
+	await expect(percent(page)).toHaveText('90 %')
+	// Unless an entry is chosen after it.
+	await beats(page).click()
+	await beats(page).pressSequentially('100')
+	await entries.nth(1).click()
+	await expect(beats(page)).toHaveValue('120')
+	expect(await rate(page)).toBe(0.75)
+})
+
+test('without a tempo the list and the field are in percent', async ({ page }) => {
+	await openMarch(page, { bars: MEDLEY.bars })
+	await share(page).click()
+	await expect(options(page)).toHaveText(['50 %', '75 %', '100 %', '125 %', '150 %'])
+
+	for (const [text, value] of [['90', '90'], ['62,5', '63'], ['10', '50'], ['999', '150'], ['slow', '150'], ['100', '100']]) {
+		await share(page).click()
+		await share(page).fill(text)
+		await share(page).press('Enter')
+		await expect(share(page), `after ${text}`).toHaveValue(value)
+	}
+	expect(await rate(page)).toBe(1)
+})
+
+test('the arrow keys choose from the list, Escape and a click beside it close it', async ({ page }) => {
+	await openMarch(page)
+	const list = page.getByRole('listbox', { name: 'Speed' })
+	await beats(page).click()
+	await beats(page).press('ArrowUp')
+	await expect(beats(page)).toHaveAttribute('aria-activedescendant', (await options(page).nth(1).getAttribute('id'))!)
+	await beats(page).press('Enter')
+	await expect(list).toBeHidden()
+	await expect(beats(page)).toHaveValue('81')
+	expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+
+	// From a speed between two entries the keys go to its neighbours and stop at the ends.
+	for (const [key, times, text] of [['ArrowDown', 1, '108'], ['ArrowUp', 1, '81'], ['ArrowUp', 9, '54'], ['ArrowDown', 9, '162']] as const) {
+		await setBeats(page, '100')
+		await beats(page).click()
+		for (let press = 0; press < times; press++) {
+			await beats(page).press(key)
+		}
+		await beats(page).press('Enter')
+		await expect(beats(page), `${times} times ${key}`).toHaveValue(text)
+	}
+	await setBeats(page, '81')
+
+	// The arrow opens the list and leaves the focus where it is, so that no keyboard comes up.
+	const arrow = page.getByRole('button', { name: 'Choose a speed' })
+	for (const close of [() => page.keyboard.press('Escape'), () => player(page).getByTestId('time').click(), () => arrow.click()]) {
+		await arrow.click()
+		await expect(list).toBeVisible()
+		expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BODY')
+		await close()
+		await expect(list).toBeHidden()
+		await expect(beats(page)).toHaveValue('81')
+	}
+
+	// Closed while the field has the focus, it chooses nothing unseen and opens with the keys.
+	await beats(page).click()
+	await beats(page).press('ArrowUp')
+	await arrow.click()
+	await expect(list).toBeHidden()
+	await beats(page).press('Enter')
+	await expect(beats(page)).toHaveValue('81')
+	await beats(page).click()
+	await arrow.click()
+	await beats(page).press('ArrowDown')
+	await expect(list).toBeVisible()
+	await beats(page).press('Enter')
+	await expect(beats(page)).toHaveValue('108')
+})
+
+test('the list lies within the window at every width', async ({ page }) => {
+	await openMarch(page)
+	for (const [width, height] of [[1280, 800], [375, 812], [320, 568], [812, 375]]) {
+		await page.setViewportSize({ width, height })
+		await page.getByRole('button', { name: 'Choose a speed' }).click()
+		const box = (await page.getByRole('listbox', { name: 'Speed' }).boundingBox())!
+		expect(box.x, `at ${width}`).toBeGreaterThanOrEqual(0)
+		expect(box.y, `at ${width}`).toBeGreaterThanOrEqual(0)
+		expect(box.x + box.width, `at ${width}`).toBeLessThanOrEqual(width)
+		// Every entry can be hit, nothing lies over it.
+		await options(page).first().click({ trial: true })
+		await options(page).nth(2).click()
+	}
+})
+
 test('what is no tempo changes nothing', async ({ page }) => {
 	await openMarch(page)
 	await setBeats(page, '81')
@@ -118,12 +230,10 @@ test('the speed stays when a track without tempo marks follows and shows as perc
 	await setBeats(page, '100')
 
 	await page.getByTestId('track').selectOption({ label: 'Full band' })
-	await expect(page.getByTestId('speed')).toBeVisible()
-	await expect(page.getByTestId('speed').locator('option:checked')).toHaveText('93 %')
-	await expect(page.getByTestId('speed').locator('option')).toHaveCount(7)
+	await expect(share(page)).toHaveValue('93')
 	await expect.poll(() => rate(page)).toBeCloseTo(100 / 108)
 
-	await page.getByTestId('speed').selectOption({ label: '50 %' })
+	await chooseSpeed(page, '50 %')
 	await expect.poll(() => rate(page)).toBe(0.5)
 	await page.getByTestId('track').selectOption({ label: 'Trumpet 1' })
 	await expect(beats(page)).toHaveValue('54')
@@ -133,10 +243,10 @@ test('a recording whose first tempo mark comes later keeps the percentages', asy
 	await openMarch(page, { ...MEDLEY, tempi: [[20, 160]] })
 	await expect(player(page).getByRole('textbox', { name: 'Go to bar' })).toBeVisible()
 
-	await page.getByTestId('speed').selectOption({ label: '75 %' })
+	await chooseSpeed(page, '75 %')
 	expect(await rate(page)).toBe(0.75)
 	await position(page).fill('30')
-	await expect(page.getByTestId('speed')).toBeVisible()
+	await expect(share(page)).toBeVisible()
 	await expect(beats(page)).toHaveCount(0)
 })
 
@@ -156,7 +266,7 @@ test('the tempo changes while the recording plays across a mark', async ({ page 
 
 test('the tempo stands level with the bar at every width and moves nothing', async ({ page }) => {
 	await openMarch(page)
-	for (const width of [1280, 1024, 820, 700, 430, 375, 320]) {
+	for (const width of [1280, 1024, 820, 700, 430, 375, 372, 360, 320]) {
 		await page.setViewportSize({ width, height: 812 })
 		const box = async (item: ReturnType<typeof beats>) => (await item.boundingBox())!
 		await expect.poll(async () => (await box(position(page))).width, { message: `at ${width}` }).toBeGreaterThan(170)
@@ -175,6 +285,8 @@ test('the tempo stands level with the bar at every width and moves nothing', asy
 		const row = (await player(page).locator('.media-player__row').boundingBox())!
 		const speed = await box(player(page).locator('.speed-field'))
 		expect(speed.x + speed.width, `at ${width}`).toBeLessThanOrEqual(row.x + row.width + 0.5)
+		const arrow = await box(player(page).getByRole('button', { name: 'Choose a speed' }))
+		expect(arrow.x + arrow.width, `at ${width}`).toBeLessThanOrEqual(width)
 		if (width <= 430) {
 			expect(Math.abs(play.x + play.width / 2 - width / 2), `at ${width}`).toBeLessThanOrEqual(1)
 		}
@@ -210,6 +322,6 @@ test('a tempo that cannot be read leaves the player as it was', async ({ page })
 	await openMarch(page, { ...MEDLEY, tempi: [[0, 0]] })
 	await warned
 
-	await expect(page.getByTestId('speed')).toBeVisible()
+	await expect(share(page)).toBeVisible()
 	await expect(beats(page)).toHaveCount(0)
 })

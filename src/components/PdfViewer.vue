@@ -88,7 +88,7 @@
 				</NcButton>
 			</div>
 		</div>
-		<div class="pdf-viewer__stage" @pointerdown="swipeStart" @pointerup="swipeEnd">
+		<div class="pdf-viewer__stage" @pointerdown="swipeStart" @pointerup="swipeEnd" @pointercancel="swipe = null">
 			<div ref="pages"
 				class="pdf-viewer__pages"
 				:class="{
@@ -97,11 +97,13 @@
 					'pdf-viewer__pages--zoomed': mode === 'scroll' && zoom !== 'page' && zoom !== 'width',
 					'pdf-viewer__pages--playable': pointed,
 				}"
-				@click="playBarAt"
-				@pointermove="pointed = barUnder($event) !== undefined" />
-			<!-- In full screen each half of the sheets turns the pages, like the edges of a book;
-				the arrows show where. The class button-vue keeps Nextcloud's global button style,
-				with its background and border, off these transparent halves. -->
+				@click="onClick"
+				@contextmenu="drawnRange !== null && $event.preventDefault()"
+				@pointerdown="holdBar"
+				@pointermove="pointed = barUnder($event, reachOf($event.pointerType)) !== undefined" />
+			<!-- In full screen arrows at both sides turn the pages, everything between them belongs
+				to the bars. The class button-vue keeps Nextcloud's global button style, with its
+				background and border, off them. -->
 			<template v-if="fullscreen && turnable">
 				<button type="button"
 					class="button-vue pdf-viewer__side pdf-viewer__side--previous"
@@ -134,7 +136,7 @@ import FullscreenExit from 'vue-material-design-icons/FullscreenExit.vue'
 import MagnifyMinusOutline from 'vue-material-design-icons/MagnifyMinusOutline.vue'
 import MagnifyPlusOutline from 'vue-material-design-icons/MagnifyPlusOutline.vue'
 import { drawPage, openPdf } from '../pdf.js'
-import { barAt, readPositions } from '../positions.js'
+import { barAt, FINGER_REACH, readPositions } from '../positions.js'
 
 const props = defineProps({
 	url: { type: String, required: true },
@@ -147,15 +149,21 @@ const props = defineProps({
 	bar: { type: Number, default: null },
 	// How many bars the recording has, 0 for one that does not know its bars.
 	barCount: { type: Number, default: 0 },
+	// The bars chosen to be repeated, as the indexes of the first and the last one, or null.
+	range: { type: Object, default: null },
 })
 
-const emit = defineEmits(['toggle-fullscreen', 'play-bar'])
+const emit = defineEmits(['toggle-fullscreen', 'play-bar', 'select'])
 
 // Below this height a fitted page is too small to play from, so the pages stay one below
 // the other at the full width instead, unless the piece fills the screen.
 const MIN_PAGE_HEIGHT = 480
 const GAP = 12
 const SWIPE_DISTANCE = 60
+// A mouse that moves this far with its button down draws a range of bars. A finger has to rest
+// on the first bar for a moment, because moving at once scrolls or turns the pages.
+const DRAG_DISTANCE = 8
+const HOLD_DELAY = 400
 // Room between the top of the view and a bar scrolled there, for the controls that float at
 // the top.
 const BAR_MARGIN = 72
@@ -251,6 +259,35 @@ const marker = document.createElement('div')
 marker.className = 'pdf-viewer__marker'
 marker.dataset.testid = 'played-bar'
 marker.hidden = props.bar === null
+// What the last press was made with. A click does not tell it in every browser.
+let pressedWith = ''
+// The bar the pointer is held on, with the one it has moved to, and the range between them as
+// long as it is being drawn.
+let held = null
+const drawnRange = shallowRef(null)
+// Letting go of a range also clicks what lies under it, which is not meant to play a bar.
+let releasedRange = false
+let rangeElements = []
+// The button that gives up the chosen bars, on the end of what is marked of them. It is built by
+// hand, as the pages it lies on are.
+const clearButton = document.createElement('button')
+clearButton.type = 'button'
+clearButton.className = 'button-vue pdf-viewer__clear'
+clearButton.title = t('pult', 'Clear the chosen bars')
+clearButton.setAttribute('aria-label', clearButton.title)
+clearButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" /></svg>'
+clearButton.addEventListener('click', (event) => {
+	event.stopPropagation()
+	// It appears under the finger that has just let go of the bars, whose click is not meant for
+	// it. A click of the keyboard, which has no detail, always is.
+	if (!releasedRange || event.detail === 0) {
+		emit('select', null)
+	}
+	releasedRange = false
+})
+const clearPlace = document.createElement('div')
+clearPlace.className = 'pdf-viewer__clear-place'
+clearPlace.append(clearButton)
 // Whether the pointer is at a bar that a click plays.
 const pointed = ref(false)
 
@@ -353,6 +390,7 @@ async function render() {
 	if (current === renderNumber) {
 		drawn = sheets
 		pages.value.replaceChildren(...sheets.map(({ element }) => element))
+		placeRange()
 		placeMarker()
 	}
 }
@@ -376,30 +414,174 @@ async function redraw() {
 // another version of the piece, whose bars are at other times.
 const playable = computed(() => positions.value.every(({ index }) => index < props.barCount) ? positions.value : [])
 
+// A mouse points exactly, so its hand shows on the bars alone.
+function reachOf(pointerType) {
+	return pointerType === 'mouse' ? 0 : FINGER_REACH
+}
+
 /**
  * The bar under the pointer.
  *
  * @param {MouseEvent} event the event of the pointer
+ * @param {number} reach how far above or below the staff still counts, in points of the PDF
  * @return {import('../positions.js').Position|undefined}
  */
-function barUnder(event) {
-	const sheet = drawn.find(({ element }) => element.contains(event.target))
-	if (sheet === undefined) {
-		return undefined
+function barUnder(event, reach) {
+	// Found by its place and not by the target of the event: a finger keeps the page it started
+	// on as its target.
+	for (const { element, number, width, height } of drawn) {
+		const box = element.getBoundingClientRect()
+		const x = (event.clientX - box.left) / box.width
+		const y = (event.clientY - box.top) / box.height
+		if (x >= 0 && x < 1 && y >= 0 && y < 1) {
+			return barAt(playable.value, number, x * width, y * height, reach)
+		}
 	}
-	const box = sheet.element.getBoundingClientRect()
-	return barAt(
-		playable.value,
-		sheet.number,
-		(event.clientX - box.left) / box.width * sheet.width,
-		(event.clientY - box.top) / box.height * sheet.height,
-	)
+	return undefined
 }
 
-function playBarAt(event) {
-	const bar = barUnder(event)
-	if (bar !== undefined && !justSwiped()) {
+function onClick(event) {
+	if (releasedRange || justSwiped()) {
+		releasedRange = false
+		return
+	}
+	const bar = barUnder(event, reachOf(pressedWith))
+	if (props.range !== null && (bar === undefined || !inRange(bar, props.range))) {
+		emit('select', null)
+	}
+	if (bar !== undefined) {
 		emit('play-bar', bar.index)
+	}
+}
+
+// The last bar an outline stands for, which is another one than its first for a rest of
+// several bars.
+function lastBarOf(position) {
+	return (playable.value[playable.value.indexOf(position) + 1]?.index ?? props.barCount) - 1
+}
+
+function inRange(position, { from, to }) {
+	return position.index <= to && lastBarOf(position) >= from
+}
+
+function holdBar(event) {
+	releasedRange = false
+	letGo()
+	pressedWith = event.pointerType
+	// With the control key a Mac opens the context menu.
+	// The button that gives up the bars covers one of them, which is not meant either.
+	const plain = event.isPrimary && event.button === 0 && !event.ctrlKey && !clearPlace.contains(event.target)
+	const bar = plain ? barUnder(event, reachOf(event.pointerType)) : undefined
+	if (bar === undefined) {
+		return
+	}
+	held = { pointer: event.pointerId, x: event.clientX, y: event.clientY, first: bar, last: bar, timer: 0 }
+	if (event.pointerType !== 'mouse') {
+		held.timer = window.setTimeout(() => {
+			held.timer = 0
+			drawRange()
+		}, HOLD_DELAY)
+	}
+	window.addEventListener('pointermove', dragRange)
+	window.addEventListener('pointerup', releaseRange)
+	window.addEventListener('pointercancel', cancelRange)
+}
+
+function dragRange(event) {
+	if (event.pointerId !== held.pointer) {
+		return
+	}
+	// The button was let go where the page did not see it, such as over a menu of the browser.
+	if (event.pointerType === 'mouse' && event.buttons === 0) {
+		letGo()
+		return
+	}
+	if (drawnRange.value === null) {
+		if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < DRAG_DISTANCE) {
+			return
+		}
+		if (held.timer !== 0) {
+			letGo()
+			return
+		}
+	}
+	// On the way from row to row the pointer leaves the staves.
+	held.last = barUnder(event, FINGER_REACH) ?? held.last
+	drawRange()
+}
+
+function drawRange() {
+	const [first, last] = held.first.index <= held.last.index ? [held.first, held.last] : [held.last, held.first]
+	const range = { from: first.index, to: lastBarOf(last) }
+	if (range.from !== drawnRange.value?.from || range.to !== drawnRange.value?.to) {
+		drawnRange.value = range
+	}
+}
+
+function releaseRange(event) {
+	if (event.pointerId !== held.pointer) {
+		return
+	}
+	const range = drawnRange.value
+	letGo()
+	if (range !== null) {
+		releasedRange = true
+		emit('select', range)
+	}
+}
+
+function cancelRange(event) {
+	if (event.pointerId === held.pointer) {
+		letGo()
+	}
+}
+
+function letGo() {
+	window.clearTimeout(held?.timer)
+	held = null
+	drawnRange.value = null
+	window.removeEventListener('pointermove', dragRange)
+	window.removeEventListener('pointerup', releaseRange)
+	window.removeEventListener('pointercancel', cancelRange)
+}
+
+// The finger that draws a range must not scroll the page as well.
+function onTouchMove(event) {
+	if (drawnRange.value !== null) {
+		event.preventDefault()
+	}
+}
+
+const shownRange = computed(() => drawnRange.value ?? props.range)
+
+// Lays one element over the chosen bars of every row, so that no gaps show between them.
+function placeRange() {
+	rangeElements.forEach((element) => element.remove())
+	rangeElements = []
+	clearPlace.remove()
+	if (shownRange.value === null) {
+		return
+	}
+	const rows = []
+	for (const position of playable.value.filter((bar) => inRange(bar, shownRange.value))) {
+		const row = rows.at(-1)
+		if (row?.page === position.page && row.y === position.y) {
+			row.width = position.x + position.width - row.x
+		} else {
+			rows.push({ ...position })
+		}
+	}
+	for (const row of rows) {
+		const element = document.createElement('div')
+		element.className = 'pdf-viewer__range'
+		element.dataset.testid = 'chosen-bars'
+		if (place(element, row)) {
+			rangeElements.push(element)
+			// The last row in view gets it. While the bars are being drawn over it would be in the way.
+			if (drawnRange.value === null) {
+				place(clearPlace, row)
+			}
+		}
 	}
 }
 
@@ -412,8 +594,12 @@ function markedPosition() {
 	return playable.value.findLast(({ index }) => index <= props.bar) ?? playable.value[0] ?? null
 }
 
-// Moves the marker to the bar being played, and the sheets along with it.
-function mark() {
+/**
+ * Move the marker to the bar being played, and the sheets along with it.
+ *
+ * @param {number|null} previous the index of the bar played before, null before the first one
+ */
+function mark(previous) {
 	marker.hidden = props.bar === null
 	const position = markedPosition()
 	if (position === marked) {
@@ -421,8 +607,9 @@ function mark() {
 	}
 	marked = position
 	placeMarker()
-	// Before the first bar there is nothing to follow yet, only a jump there leads to it.
-	if (marked === null || props.bar === null) {
+	// Before the first bar there is nothing to follow yet, unless the recording begins again:
+	// its count-in is the time to turn back.
+	if (marked === null || (props.bar === null && previous === null)) {
 		return
 	}
 	if (following) {
@@ -455,19 +642,32 @@ function onScroll(event) {
 	}
 }
 
-// The marker is measured in shares of the page, so that it fits at every size.
 function placeMarker() {
-	const sheet = drawn.find(({ number }) => number === marked?.page)
-	if (sheet === undefined) {
+	if (marked === null || !place(marker, marked)) {
 		marker.remove()
-		return
+	}
+}
+
+/**
+ * Lay an element over an outline, measured in shares of the page, so that it fits at every
+ * size.
+ *
+ * @param {HTMLElement} element the element
+ * @param {import('../positions.js').Position} outline where it goes
+ * @return {boolean} whether the page of the outline is drawn
+ */
+function place(element, { page, x, y, width, height }) {
+	const sheet = drawn.find(({ number }) => number === page)
+	if (sheet === undefined) {
+		return false
 	}
 	const share = (length, whole) => `${length / whole * 100}%`
-	marker.style.left = share(marked.x, sheet.width)
-	marker.style.top = share(marked.y, sheet.height)
-	marker.style.width = share(marked.width, sheet.width)
-	marker.style.height = share(marked.height, sheet.height)
-	sheet.element.append(marker)
+	element.style.left = share(x, sheet.width)
+	element.style.top = share(y, sheet.height)
+	element.style.width = share(width, sheet.width)
+	element.style.height = share(height, sheet.height)
+	sheet.element.append(element)
+	return true
 }
 
 /**
@@ -511,6 +711,10 @@ function firstPageFor(page) {
  * Turn or scroll to the marked bar, unless it is in view.
  */
 function showMarked() {
+	// The bars stay under the pointer that is choosing some of them.
+	if (drawnRange.value !== null) {
+		return
+	}
 	if (mode.value !== 'scroll') {
 		first.value = firstPageFor(marked.page)
 		render()
@@ -599,7 +803,7 @@ function swipeEnd(event) {
 	const dx = event.clientX - swipe.x
 	const dy = event.clientY - swipe.y
 	swipe = null
-	if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy)) {
+	if (drawnRange.value === null && Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy)) {
 		swipedAt = performance.now()
 		turn(dx < 0 ? 1 : -1)
 	}
@@ -627,6 +831,7 @@ async function load() {
 	positions.value = []
 	marked = null
 	drawn = []
+	letGo()
 	pages.value?.replaceChildren()
 	const previous = documentTask
 	pdfDocument = null
@@ -679,7 +884,8 @@ watch(zoom, (value) => {
 	window.localStorage.setItem(ZOOM_KEY, value)
 	redraw()
 })
-watch([() => props.bar, playable], mark)
+watch([() => props.bar, playable], (now, [previous]) => mark(previous))
+watch([shownRange, playable], placeRange)
 
 onMounted(() => {
 	load()
@@ -690,6 +896,8 @@ onMounted(() => {
 	window.addEventListener('keydown', onKeydown)
 	// Scroll events do not bubble, and the element that scrolls lies outside the viewer.
 	document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+	// Browsers take a listener of Vue for passive, which could not stop the scrolling.
+	pages.value.addEventListener('touchmove', onTouchMove, { passive: false })
 	wake()
 })
 
@@ -698,6 +906,7 @@ onBeforeUnmount(() => {
 	window.removeEventListener('resize', scheduleRender)
 	window.removeEventListener('keydown', onKeydown)
 	document.removeEventListener('scroll', onScroll, { capture: true })
+	letGo()
 	window.clearTimeout(resizeTimer)
 	window.clearTimeout(idleTimer)
 	loadNumber++
@@ -781,6 +990,9 @@ onBeforeUnmount(() => {
 	flex-direction: column;
 	gap: 12px;
 	width: 100%;
+	/* Holding or dragging over the bars chooses them, not text around them. */
+	user-select: none;
+	-webkit-touch-callout: none;
 }
 
 .pdf-viewer__pages--fitted {
@@ -802,31 +1014,28 @@ onBeforeUnmount(() => {
 
 .pdf-viewer__side {
 	position: absolute;
-	top: 0;
-	bottom: 0;
-	display: flex;
-	align-items: center;
-	width: 50%;
+	top: calc(50% - 32px);
 	margin: 0;
-	padding: 0 8px;
+	padding: 0;
 	border: none;
 	background: transparent;
 	color: inherit;
 	cursor: pointer;
+	/* A swipe that begins here turns the pages as well. */
+	touch-action: pan-y;
 }
 
 .pdf-viewer__side--previous {
-	left: 0;
-	justify-content: flex-start;
+	left: 8px;
 }
 
 .pdf-viewer__side--next {
-	right: 0;
-	justify-content: flex-end;
+	right: 8px;
 }
 
+/* Without a page to turn to, the bars under it can be clicked. */
 .pdf-viewer__side:disabled {
-	cursor: default;
+	pointer-events: none;
 }
 
 /* Nextcloud gives every span the default cursor; the spans of the arrow take the hand of
@@ -863,7 +1072,7 @@ onBeforeUnmount(() => {
 }
 
 /* An island stays while the pointer rests on it or one of its controls has the focus. The
-   halves of the sheets keep turning the pages while their arrows are hidden. */
+   arrows keep turning the pages while they are hidden. */
 .pdf-viewer--idle .pdf-viewer__island:not(:hover, :focus-within),
 .pdf-viewer--idle .pdf-viewer__side:not(:focus-visible) .pdf-viewer__side-arrow {
 	opacity: 0;
@@ -891,17 +1100,78 @@ onBeforeUnmount(() => {
 	cursor: pointer;
 }
 
-/* Laid over the bar like a highlighter: the notes under it stay black. It stands out a little
-   above and below the staff. Before the first bar it is hidden but keeps its place, so that
-   the sheets find where the music begins. */
-.pdf-viewer__pages :deep(.pdf-viewer__marker) {
+/* Laid over the bars like a highlighter, exactly from line to line: the notes under it stay
+   black. The bar being played stands out from the chosen ones. Before the first bar its marker
+   is hidden but keeps its place, so that the sheets find where the music begins. */
+.pdf-viewer__pages :deep(.pdf-viewer__marker),
+.pdf-viewer__pages :deep(.pdf-viewer__range) {
 	position: absolute;
-	border-radius: 3px;
-	outline: 3px solid;
-	outline-color: color-mix(in srgb, var(--color-primary-element) 25%, white);
 	background-color: color-mix(in srgb, var(--color-primary-element) 25%, white);
 	mix-blend-mode: multiply;
 	pointer-events: none;
+}
+
+.pdf-viewer__pages :deep(.pdf-viewer__range) {
+	background-color: color-mix(in srgb, var(--color-primary-element) 14%, white);
+}
+
+/* Beside the marked bars and not in them, or it would be blended with the notes as they are. */
+.pdf-viewer__pages :deep(.pdf-viewer__clear-place) {
+	position: absolute;
+	z-index: 1;
+	pointer-events: none;
+}
+
+/* Centred on the upper corner at the end of the bars, where it covers the least of the music. */
+.pdf-viewer__pages :deep(.pdf-viewer__clear) {
+	position: absolute;
+	top: 0;
+	right: 0;
+	box-sizing: border-box;
+	width: 22px;
+	min-width: 0;
+	height: 22px;
+	min-height: 0;
+	margin: 0;
+	padding: 3px;
+	border: none;
+	border-radius: 50%;
+	background: var(--color-main-background);
+	box-shadow: 0 0 0 1px var(--color-border-dark), 0 1px 4px var(--color-box-shadow);
+	color: var(--color-main-text);
+	cursor: pointer;
+	pointer-events: auto;
+	transform: translate(50%, -50%);
+}
+
+.pdf-viewer__pages :deep(.pdf-viewer__clear:hover) {
+	background: var(--color-background-dark);
+}
+
+.pdf-viewer__pages :deep(.pdf-viewer__clear:focus-visible) {
+	outline: 2px solid var(--color-primary-element);
+	outline-offset: 2px;
+}
+
+.pdf-viewer__pages :deep(.pdf-viewer__clear svg) {
+	display: block;
+	width: 100%;
+	height: 100%;
+	fill: none;
+	stroke: currentColor;
+	stroke-linecap: round;
+	stroke-width: 2.5;
+	pointer-events: none;
+}
+
+/* A finger needs more than the small disc. */
+@media (pointer: coarse) {
+	.pdf-viewer__pages :deep(.pdf-viewer__clear)::before {
+		content: "";
+		position: absolute;
+		inset: -9px;
+		border-radius: 50%;
+	}
 }
 
 .pdf-viewer__pages :deep(.pdf-viewer__marker[hidden]) {
@@ -929,6 +1199,16 @@ onBeforeUnmount(() => {
 
 	.pdf-viewer__zoom-short {
 		display: inline;
+	}
+
+	/* On a phone the arrows lie over the bars and cover as few of them as they can. */
+	.pdf-viewer__side {
+		top: calc(50% - 22px);
+	}
+
+	.pdf-viewer__side-arrow {
+		width: 44px;
+		height: 44px;
 	}
 }
 

@@ -20,7 +20,7 @@ const HEADER_SIZE = 10
 const MAX_TAG_SIZE = 6 * 1024 * 1024
 
 /**
- * @typedef {{ number: string, start: number }} Bar a bar in the order it is played
+ * @typedef {{ number: string, start: number, end: number }} Bar a bar in the order it is played
  * @typedef {{ title: string, start: number }} Mark a rehearsal mark
  * @typedef {{ perMinute: number, start: number }} Tempo a tempo mark with the number the score
  *   writes, whatever note value it counts
@@ -88,7 +88,7 @@ function parseTiming(bytes) {
 		if (id === 'TXXX') {
 			const [description, value] = texts(data)
 			if (description === BARS_FRAME) {
-				bars = JSON.parse(value).map(([number, start]) => ({ number: String(number), start: seconds(start) }))
+				bars = JSON.parse(value).map(([number, start, end]) => ({ number: String(number), start: seconds(start), end: seconds(end) }))
 			} else if (description === TEMPI_FRAME) {
 				tempi = JSON.parse(value).map(([start, perMinute]) => ({ perMinute: positive(perMinute), start: seconds(start) }))
 			}
@@ -197,7 +197,17 @@ function positive(perMinute) {
  * @return {number}
  */
 export function indexAt(list, time) {
-	// Browsers round the time they are set to, so the start of a bar may read a little
-	// early right after a jump to it.
-	return list.findLastIndex(({ start }) => start <= time + 0.02)
+	return list.findLastIndex(({ start }) => reached(start, time))
+}
+
+/**
+ * Whether a recording has reached a moment. Browsers round the time they are set to, so the
+ * start of a bar may read a little early right after a jump to it.
+ *
+ * @param {number} moment the moment in seconds
+ * @param {number} time the time of the recording in seconds
+ * @return {boolean}
+ */
+export function reached(moment, time) {
+	return moment <= time + 0.02
 }

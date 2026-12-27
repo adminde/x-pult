@@ -12,7 +12,7 @@ ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc070
 
 FROM ${PYTHON_IMAGE} AS xsatz
 # X-Satz has no releases yet, so it is taken by commit. The commit also names the fonts.
-ARG XSATZ_COMMIT=dc75ab9ac5850255bed85a61ad595e3e911c2cb0
+ARG XSATZ_COMMIT=2b2430e21ac1c86537bcf6f5a370a3a298b5193c
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN git init /xsatz && cd /xsatz \
