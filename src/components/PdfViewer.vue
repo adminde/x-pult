@@ -95,12 +95,13 @@
 					'pdf-viewer__pages--fitted': mode !== 'scroll',
 					'pdf-viewer__pages--spread': mode === 'spread',
 					'pdf-viewer__pages--zoomed': mode === 'scroll' && zoom !== 'page' && zoom !== 'width',
-					'pdf-viewer__pages--playable': pointed,
+					'pdf-viewer__pages--playable': pointed !== undefined,
 				}"
 				@click="onClick"
 				@contextmenu="drawnRange !== null && $event.preventDefault()"
 				@pointerdown="holdBar"
-				@pointermove="pointed = barUnder($event, reachOf($event.pointerType)) !== undefined" />
+				@pointermove="pointAt"
+				@pointerleave="pointed = undefined" />
 			<!-- In full screen arrows at both sides turn the pages, everything between them belongs
 				to the bars. The class button-vue keeps Nextcloud's global button style, with its
 				background and border, off them. -->
@@ -288,8 +289,11 @@ clearButton.addEventListener('click', (event) => {
 const clearPlace = document.createElement('div')
 clearPlace.className = 'pdf-viewer__clear-place'
 clearPlace.append(clearButton)
-// Whether the pointer is at a bar that a click plays.
-const pointed = ref(false)
+// The bar the pointer is at, which a click plays.
+const pointed = shallowRef(undefined)
+const pointer = document.createElement('div')
+pointer.className = 'pdf-viewer__pointed'
+pointer.dataset.testid = 'pointed-bar'
 
 const idle = ref(false)
 
@@ -328,14 +332,19 @@ function availableHeight() {
 	return visible - offset - props.bottomInset - GAP
 }
 
+/**
+ * Draw the pages in view, unless they are drawn for this room already.
+ *
+ * @return {Promise<boolean>} whether they were drawn
+ */
 async function render() {
 	const doc = pdfDocument
 	if (doc === null || pages.value === null) {
-		return
+		return false
 	}
 	const width = pages.value.clientWidth
 	if (width === 0) {
-		return
+		return false
 	}
 	const size = (await doc.getPage(1)).getViewport({ scale: 1 })
 	const height = Math.floor(availableHeight())
@@ -349,9 +358,10 @@ async function render() {
 	}
 	first.value = Math.min(Math.max(first.value, 1), doc.numPages)
 	const factor = Number(zoom.value) || 1
-	const key = `${next} ${width} ${height} ${first.value} ${factor}`
+	// Pages below each other are all drawn, whichever of them is the first.
+	const key = `${next} ${width} ${height} ${next === 'scroll' ? '' : first.value} ${factor}`
 	if (key === renderedKey) {
-		return
+		return false
 	}
 	renderedKey = key
 	drawnFor = { width, fullscreen: props.fullscreen }
@@ -365,7 +375,7 @@ async function render() {
 		for (const number of numbers) {
 			const page = await doc.getPage(number)
 			if (current !== renderNumber) {
-				return
+				return false
 			}
 			const unscaled = page.getViewport({ scale: 1 })
 			const scale = {
@@ -385,14 +395,17 @@ async function render() {
 			console.error('X-Pult: the PDF could not be drawn', error)
 			failed.value = true
 		}
-		return
+		return false
 	}
 	if (current === renderNumber) {
 		drawn = sheets
 		pages.value.replaceChildren(...sheets.map(({ element }) => element))
+		// Another bar may lie under the pointer now, which the next move tells.
+		pointed.value = undefined
 		placeRange()
 		placeMarker()
 	}
+	return current === renderNumber
 }
 
 /**
@@ -403,9 +416,11 @@ async function redraw() {
 	if (marked !== null && following) {
 		first.value = marked.page
 	}
-	await render()
+	// Pages that stay as they are stay where they are too: the reader may just have scrolled
+	// away, which the browser reports a moment later.
+	const redrawn = await render()
 	// A sheet that nobody has played yet stays at its title.
-	if (props.bar !== null && marked !== null && following) {
+	if (redrawn && props.bar !== null && marked !== null && following) {
 		showMarked()
 	}
 }
@@ -438,6 +453,19 @@ function barUnder(event, reach) {
 		}
 	}
 	return undefined
+}
+
+// A finger covers the bar it is on, and its tap plays the bar at once.
+function pointAt(event) {
+	const elsewhere = event.pointerType === 'touch' || clearPlace.contains(event.target)
+	pointed.value = elsewhere ? undefined : barUnder(event, reachOf(event.pointerType))
+}
+
+// While bars are being drawn over, their own marking shows which ones they are.
+function placePointed() {
+	if (drawnRange.value !== null || !playable.value.includes(pointed.value) || !place(pointer, pointed.value)) {
+		pointer.remove()
+	}
 }
 
 function onClick(event) {
@@ -636,8 +664,13 @@ defineExpose({ follow })
 // Scrolling away stops the sheets from following, scrolling back lets them follow again. The
 // browser also scrolls by itself when the layout changes, which says nothing about the reader.
 function onScroll(event) {
+	if (!event.target.contains(pages.value)) {
+		return
+	}
+	// The bars move away under a mouse that rests.
+	pointed.value = undefined
 	const settled = drawnFor.width === pages.value?.clientWidth && drawnFor.fullscreen === props.fullscreen
-	if (mode.value === 'scroll' && marker.isConnected && settled && event.target.contains(pages.value)) {
+	if (mode.value === 'scroll' && marker.isConnected && settled) {
 		following = showsMarked()
 	}
 }
@@ -877,6 +910,8 @@ function scheduleRender() {
 watch(() => props.url, load)
 watch(() => props.bottomInset, scheduleRender)
 watch(() => props.fullscreen, async () => {
+	// Filling the screen loses the place of the pages, also when it ends before they are drawn.
+	renderedKey = ''
 	await nextTick()
 	scheduleRender()
 })
@@ -886,6 +921,7 @@ watch(zoom, (value) => {
 })
 watch([() => props.bar, playable], (now, [previous]) => mark(previous))
 watch([shownRange, playable], placeRange)
+watch([pointed, playable, drawnRange], placePointed)
 
 onMounted(() => {
 	load()
@@ -1104,7 +1140,8 @@ onBeforeUnmount(() => {
    black. The bar being played stands out from the chosen ones. Before the first bar its marker
    is hidden but keeps its place, so that the sheets find where the music begins. */
 .pdf-viewer__pages :deep(.pdf-viewer__marker),
-.pdf-viewer__pages :deep(.pdf-viewer__range) {
+.pdf-viewer__pages :deep(.pdf-viewer__range),
+.pdf-viewer__pages :deep(.pdf-viewer__pointed) {
 	position: absolute;
 	background-color: color-mix(in srgb, var(--color-primary-element) 25%, white);
 	mix-blend-mode: multiply;
@@ -1113,6 +1150,17 @@ onBeforeUnmount(() => {
 
 .pdf-viewer__pages :deep(.pdf-viewer__range) {
 	background-color: color-mix(in srgb, var(--color-primary-element) 14%, white);
+}
+
+/* A fixed grey, because the paper is white in the dark theme too. A lighter one is lost between
+   the lines of the staff where a whole page is small. */
+.pdf-viewer__pages :deep(.pdf-viewer__pointed) {
+	background-color: #d3d3d3;
+}
+
+/* A pointer that rests is not about to click, and the sheet is there to be read. */
+.pdf-viewer--idle .pdf-viewer__pages :deep(.pdf-viewer__pointed) {
+	visibility: hidden;
 }
 
 /* Beside the marked bars and not in them, or it would be blended with the notes as they are. */

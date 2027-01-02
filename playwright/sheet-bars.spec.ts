@@ -176,6 +176,71 @@ test('the pointer shows a hand only where a click plays a bar', async ({ page })
 	}
 })
 
+test('the bar under the mouse turns grey until the mouse leaves it, rests or draws over bars', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS))
+	const pointed = page.getByTestId('pointed-bar')
+	const moveTo = async (x: number, y: number) => {
+		const point = await onScreen(page, 1, x, y)
+		await page.mouse.move(point.x, point.y)
+	}
+
+	await moveTo(240, 210)
+	const box = (await pointed.boundingBox())!
+	const start = await onScreen(page, 1, 180, 200)
+	const end = await onScreen(page, 1, 300, 220)
+	for (const [is, should] of [[box.x, start.x], [box.y, start.y], [box.x + box.width, end.x], [box.y + box.height, end.y]]) {
+		expect(Math.abs(is - should)).toBeLessThanOrEqual(1)
+	}
+	// As grey in the dark theme as in the light one, the paper is white in both.
+	const [red, green, blue] = (await pointed.evaluate((element) => getComputedStyle(element).backgroundColor)).match(/\d+/g)!.map(Number)
+	expect(red).toBe(green)
+	expect(green).toBe(blue)
+	expect(red).toBeGreaterThan(200)
+	expect(red).toBeLessThan(220)
+
+	await moveTo(240, 250)
+	await expect(pointed).toHaveCount(0)
+	await moveTo(240, 210)
+	await expect(pointed).toBeVisible()
+	// A resting mouse is not about to click.
+	await expect(pointed).toBeHidden({ timeout: 6000 })
+	await moveTo(250, 210)
+	await expect(pointed).toBeVisible()
+
+	await page.mouse.down()
+	await moveTo(400, 210)
+	await expect(chosen(page)).toHaveCount(1)
+	await expect(pointed).toHaveCount(0)
+	await page.mouse.up()
+	await expect(pointed).toBeVisible()
+	// The button there gives up the chosen bars instead of playing the one under it.
+	await clear(page).hover({ position: { x: 6, y: 17 } })
+	await expect(pointed).toHaveCount(0)
+
+	await moveTo(240, 210)
+	await expect(pointed).toBeVisible()
+	await page.keyboard.press('ArrowRight')
+	await expect(viewer(page).getByLabel('Page 2', { exact: true })).toBeVisible()
+	await expect(pointed).toHaveCount(0)
+	const point = await onScreen(page, 2, 240, 210)
+	await page.mouse.move(point.x, point.y)
+	await expect(pointed).toBeVisible()
+	await page.getByTestId('player').hover()
+	await expect(pointed).toHaveCount(0)
+})
+
+test('the grey does not move along with its bar when the sheet scrolls', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS), { viewport: { width: 1000, height: 600 } })
+	const pointed = page.getByTestId('pointed-bar')
+	const point = await onScreen(page, 1, 240, 210)
+	await page.mouse.move(point.x, point.y)
+	await expect(pointed).toBeVisible()
+
+	await page.mouse.wheel(0, 60)
+	await expect.poll(async () => (await onScreen(page, 1, 240, 210)).y).toBeLessThan(point.y - 50)
+	await expect(pointed).toHaveCount(0)
+})
+
 test('the mark follows the music and stays on a rest of several bars as a whole', async ({ page }) => {
 	// Bars 2 to 6 are drawn as one rest.
 	const bars: Bar[] = [[0, 1, 60, 200, 120, 20], [1, 1, 180, 200, 240, 20], [6, 1, 420, 200, 120, 20]]
@@ -302,6 +367,30 @@ test('who scrolls away while it plays is left there until a jump', async ({ page
 	await expect(marker(page)).toBeInViewport()
 })
 
+test('measuring the pages again without a change does not scroll back to the music', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS), { viewport: { width: 375, height: 812 } })
+	await viewer(page).dispatchEvent('pointermove')
+	await page.getByRole('button', { name: 'Zoom in' }).click()
+	await expect(viewer(page).locator('canvas')).toHaveCount(3)
+	await goToBar(page, '8')
+	await expectMarked(page, 7)
+
+	// The timer set first scrolls away, the one of the viewer measures right after it, before
+	// the browser has reported the scrolling. Both are due once the script lets go.
+	await viewer(page).getByLabel('Page 3', { exact: true }).evaluate((canvas) => new Promise((resolve) => {
+		setTimeout(() => {
+			canvas.scrollIntoView()
+			setTimeout(resolve, 300)
+		}, 200)
+		window.dispatchEvent(new Event('resize'))
+		const start = performance.now()
+		while (performance.now() - start < 250) {
+			// Wait without giving way to a frame.
+		}
+	}))
+	await expect(marker(page)).not.toBeInViewport()
+})
+
 test('two pages side by side turn together', async ({ page }) => {
 	await openMarch(page, pdf(3, BARS), { viewport: { width: 1700, height: 1000 } })
 	const count = page.getByTestId('page-count')
@@ -395,6 +484,26 @@ for (const viewport of [{ width: 1000, height: 900 }, { width: 375, height: 812 
 		await expect(marker(page)).toBeInViewport()
 	})
 }
+
+test('full screen left at once comes back to the bar being played', async ({ page }) => {
+	await openMarch(page, pdf(3, BARS), { viewport: { width: 375, height: 812 } })
+	await viewer(page).dispatchEvent('pointermove')
+	await page.getByRole('button', { name: 'Zoom in' }).click()
+	await expect(viewer(page).locator('canvas')).toHaveCount(3)
+	await goToBar(page, '20')
+	await expect(marker(page)).toBeInViewport()
+
+	// Both within the moment the viewer waits before it draws for the new room.
+	await viewer(page).evaluate(async (element) => {
+		const press = (name: string) => (element.querySelector(`button[aria-label="${name}"]`) as HTMLButtonElement).click()
+		press('Full screen')
+		await new Promise((resolve) => setTimeout(resolve, 60))
+		press('Exit full screen')
+	})
+	await page.waitForTimeout(600)
+	await expect(viewer(page).locator('canvas')).toHaveCount(3)
+	await expect(marker(page)).toBeInViewport()
+})
 
 test('in full screen a click plays a bar and only the arrows turn the pages', async ({ page }) => {
 	await openMarch(page, pdf(3, BARS))
@@ -547,6 +656,7 @@ test.describe('with a finger', () => {
 		for (let step = 1; step <= 5; step++) {
 			await touch('touchMove', from.x + (to.x - from.x) * step / 5)
 		}
+		await expect(page.getByTestId('pointed-bar')).toHaveCount(0)
 		await touch('touchEnd')
 
 		await expect(page.getByTestId('page-count')).toHaveText('Page 2 of 3')

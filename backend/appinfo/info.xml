@@ -9,7 +9,7 @@
 	<name>Pult container</name>
 	<summary>Builds, distributes and archives the pieces of Pult</summary>
 	<description>The container of Pult with X-Satz and MuseScore. It works through the jobs managers start in Pult and acts on the files as the manager who started them. Install it next to the app Pult.</description>
-	<version>1.2.0</version>
+	<version>1.3.0</version>
 	<licence>agpl</licence>
 	<author>X-Pult contributors</author>
 	<namespace>PultBackend</namespace>
@@ -24,7 +24,7 @@
 		<docker-install>
 			<registry>ghcr.io</registry>
 			<image>adminde/x-pult-backend</image>
-			<image-tag>1.2.0</image-tag>
+			<image-tag>1.3.0</image-tag>
 		</docker-install>
 	</external-app>
 </info>
